@@ -47,7 +47,7 @@ export default function CompetitionSignupPage() {
             团队<em className="not-italic text-[#b0812f]">报名</em>
           </h1>
           <p className="mt-4 text-[14.5px] leading-[1.95] text-[#5b6b82] md:text-[15.5px]">
-            报名时间：2026 年 11 月 23 日 — 12 月 10 日，请以团队为单位填写以下信息。
+            报名时间：2026 年 12 月 1 日 — 12 月 18 日，请以团队为单位填写以下信息。
           </p>
         </Reveal>
 
@@ -104,7 +104,7 @@ export default function CompetitionSignupPage() {
         <div className="mt-10 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-[#8a97a8]">
           <GraduationCap className="h-4 w-4 text-[#b0812f]" strokeWidth={1.9} />
           主办单位：广东省高等教育学会新商科实验教学专业委员会
-          <span className="ml-auto font-mono tabular-nums tracking-wide">2026.11.23</span>
+          <span className="ml-auto font-mono tabular-nums tracking-wide">2026.12.01</span>
         </div>
       </div>
     </div>

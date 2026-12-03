@@ -16,8 +16,8 @@ import { useNavigate } from 'react-router-dom'
 /* 表单按「学校 → 队长 → 成员 → 指导教师 → 备注」分区；
    放在白色卡里，分区用编号胶囊 + 虚线分隔，输入框浅底细边框。 */
 
-/* 报名通道 2026-11-23 00:00（UTC+8）开启；开启前按钮显示倒计时并禁用 */
-const OPEN_AT = new Date('2026-11-23T00:00:00+08:00').getTime()
+/* 报名通道 2026-12-01 00:00（UTC+8）开启；开启前按钮显示倒计时并禁用 */
+const OPEN_AT = new Date('2026-12-01T00:00:00+08:00').getTime()
 const pad2 = (n) => String(n).padStart(2, '0')
 
 const inputCls =
@@ -256,7 +256,7 @@ export default function CompetitionSignup() {
         <span className="text-[12px] text-[#9aa8bb]">同一队伍提交一次即可</span>
       </div>
       <p className="mt-1.5 text-[12.5px] text-[#9aa8bb]">
-        报名时间 2026.11.23 – 12.10 · 带 <span className="text-[#e2554f]">*</span> 为必填
+        报名时间 2026.12.01 – 12.18 · 带 <span className="text-[#e2554f]">*</span> 为必填
       </p>
 
       <Fieldset num="01" title="院校与团队信息" hint="带 * 为必填">
@@ -497,7 +497,7 @@ export default function CompetitionSignup() {
       <p className="mt-3 text-center text-[11.5px] leading-relaxed text-[#9aa8bb]">
         {opened
           ? '提交即表示团队信息真实有效，组委会将按预留方式联系。'
-          : '报名通道 2026 年 11 月 23 日 00:00 开启，现在可先填写信息，开启后即可提交。'}
+          : '报名通道 2026 年 12 月 1 日 00:00 开启，现在可先填写信息，开启后即可提交。'}
       </p>
     </form>
   )

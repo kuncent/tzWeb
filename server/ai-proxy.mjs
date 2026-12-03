@@ -111,10 +111,10 @@ function leadRateOk(ip) {
 }
 
 /* ---------- 赛事看板（公开只读） ----------
-   截止时间按通知口径：12 月 05 日报名结束，即 12-06 00:00（UTC+8）。
+   截止时间按通知口径：12 月 18 日报名结束，即 12-19 00:00（UTC+8）。
    已报名队伍数 = 线索表里 source 以 competition 开头的记录数；
    读失败时沿用上一次缓存值，绝不因读盘异常把看板打成 0。 */
-const COMPETITION_DEADLINE = '2026-12-06T00:00:00+08:00'
+const COMPETITION_DEADLINE = '2026-12-19T00:00:00+08:00'
 let TEAM_STAT = { at: 0, n: 0 }
 function competitionTeamCount() {
   const now = Date.now()

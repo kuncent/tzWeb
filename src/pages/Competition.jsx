@@ -81,21 +81,21 @@ const STAGES = [
 const PHASES = [
   {
     n: '01',
-    date: '2026.11.23 — 12.10',
+    date: '2026.12.01 — 12.18',
     title: '报名阶段',
     desc: '以团队为单位登录大赛官网报名。组委会为参赛团队免费提供有限次数的训练账号和训练模板，供赛前练习使用。',
   },
   {
     n: '02',
-    date: '2026.12.12',
+    date: '2026.12.19',
     title: '初赛',
     desc: '线上举行，时长 1 天。以初赛实际参赛总团队数为基数，按得分排序评奖；一等奖团队原则上直接晋级决赛，每所院校最多推荐 2 支队伍参加决赛。',
   },
   {
     n: '03',
-    date: '2026.12.19',
+    date: '2026.12.26',
     title: '决赛',
-    desc: '时长 1 天，线上决赛，具体地点另行通知。晋级团队同台竞技，角逐最终奖项。',
+    desc: '时长 1 天，线上决赛。晋级团队同台竞技，角逐最终奖项。',
   },
 ]
 
@@ -175,7 +175,7 @@ function Hero() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#4ade80] opacity-70 motion-reduce:animate-none" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#4ade80]" />
               </span>
-              报名开放 · 11.23 00:00 — 12.10
+              报名开放 · 12.01 00:00 — 12.18
             </span>
           </Reveal>
 
@@ -495,7 +495,7 @@ export default function Competition() {
 
                 <div className="relative mt-7 flex items-center gap-2.5 border-t border-white/10 pt-5 text-[12.5px] text-white/45">
                   <CalendarDays className="h-4 w-4 text-[#e8b863]" strokeWidth={1.9} />
-                  2026.12.19 · 1 天 · 线上
+                  2026.12.26 · 1 天 · 线上
                 </div>
               </div>
             </Reveal>
@@ -528,7 +528,7 @@ export default function Competition() {
                 2026 大赛<em className="not-italic text-[#f0cf92]">报名进行中</em>
               </h2>
               <p className="relative mx-auto mt-3 max-w-[620px] text-[13.5px] leading-[1.9] text-white/60">
-                报名时间 2026.11.23 — 12.10 · 每校最多 4 支队伍 · 每位选手限报一支队伍
+                报名时间 2026.12.01 — 12.18 · 每校最多 4 支队伍 · 每位选手限报一支队伍
               </p>
               <Link
                 to="/competition/signup"
@@ -546,7 +546,7 @@ export default function Competition() {
           <div className="mt-10 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-[#8a97a8]">
             <GraduationCap className="h-4 w-4 text-[#b0812f]" strokeWidth={1.9} />
             主办单位：广东省高等教育学会新商科实验教学专业委员会
-            <span className="ml-auto font-mono tabular-nums tracking-wide">2026.11.23</span>
+            <span className="ml-auto font-mono tabular-nums tracking-wide">2026.12.01</span>
           </div>
         </div>
       </section>

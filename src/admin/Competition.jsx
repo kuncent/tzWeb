@@ -4,15 +4,16 @@
  * 官网报名表把队伍信息压进线索的 note：
  *   队伍:xxx | 成员:A、B、C、D | 指导:E、F | 邮箱:x | 备注:y
  * 这里按 source=competition-2026 取线索，再把 note 解析回队列表。
- * 状态流转复用 /leads/:id（同一份 leads.jsonl），权限仍走 leads.read/update。
- * 注意：详情里不提供改 note —— note 是队伍数据的载体，改它会拆掉成员信息。
+ * 修改报名信息走 PATCH /leads/:id 的 team 字段（服务端重新拼 note 并同步
+ * phones/classes/sids），状态流转与评奖共用同一接口；删除走 DELETE /leads/:id。
+ * 权限：编辑需 leads.update，删除需 leads.delete（运营角色两者都有）。
  * ============================================================ */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Building2, Download, GraduationCap, Inbox as InboxIcon, RefreshCw, Search, Trophy, Users } from 'lucide-react'
+import { Building2, Download, GraduationCap, Inbox as InboxIcon, Pencil, RefreshCw, Search, Trash2, Trophy, Users } from 'lucide-react'
 import * as api from '../lib/adminApi'
 import { useAuth } from './AuthContext'
 import {
-  Badge, Banner, Btn, Card, EmptyState, Field, Input, Modal, PageFade, Select, Skeleton, cx, useToast,
+  Badge, Banner, Btn, Card, EmptyState, Field, Input, Modal, PageFade, Select, Skeleton, Textarea, cx, useToast,
 } from './ui'
 
 const SOURCE = 'competition-2026'
@@ -64,7 +65,8 @@ function parseNote(note = '') {
 export default function Competition() {
   const { can } = useAuth()
   const toast = useToast()
-  const canWrite = can('leads.update')
+  const canEdit = can('leads.update')
+  const canDelete = can('leads.delete')
 
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
@@ -133,8 +135,22 @@ export default function Competition() {
       setRows((list) => list.map((x) => (x.id === active.id ? { ...x, ...r.item } : x)))
       setActive((a) => ({ ...a, ...r.item }))
       toast('已保存', 'success')
+      return true
     } catch (e) {
       toast(e.message || '保存失败', 'error')
+      return false
+    }
+  }
+
+  const deleteTeam = async () => {
+    try {
+      await api.deleteLead(active.id)
+      setRows((list) => list.filter((x) => x.id !== active.id))
+      setTotal((n) => Math.max(0, n - 1))
+      setActive(null)
+      toast('已删除报名', 'success')
+    } catch (e) {
+      toast(e.message || '删除失败', 'error')
     }
   }
 
@@ -287,8 +303,10 @@ export default function Competition() {
         {active && (
           <TeamDetail
             team={active}
-            canWrite={canWrite}
+            canEdit={canEdit}
+            canDelete={canDelete}
             onSave={saveTeam}
+            onDelete={deleteTeam}
           />
         )}
       </Modal>
@@ -296,17 +314,83 @@ export default function Competition() {
   )
 }
 
-function TeamDetail({ team, canWrite, onSave }) {
+/* 报名信息 ↔ 表单：成员按 4 行对齐，队长固定在第 1 行 */
+function teamToForm(team) {
+  return {
+    team: team.team || '',
+    org: team.org || '',
+    region: team.region || '',
+    email: team.email || '',
+    extra: team.extra || '',
+    advisors: (team.advisors || []).join('、'),
+    members: Array.from({ length: 4 }, (_, i) => ({
+      name: team.members[i] || '',
+      phone: team.phones[i] || '',
+      cls: team.classes[i] || '',
+      sid: team.sids[i] || '',
+    })),
+  }
+}
+
+function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
   const [status, setStatus] = useState(team.status || 'new')
   const [award, setAward] = useState(team.award || '')
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [confirmDel, setConfirmDel] = useState(false)
+  const [form, setForm] = useState(() => teamToForm(team))
+
   useEffect(() => {
     setStatus(team.status || 'new')
     setAward(team.award || '')
+    setForm(teamToForm(team))
+    setEditing(false)
+    setConfirmDel(false)
   }, [team])
-  const dirty = status !== (team.status || 'new') || award !== (team.award || '')
+
+  const trackDirty = status !== (team.status || 'new') || award !== (team.award || '')
   const sm = statusMeta(team.status)
   const am = awardMeta(team.award)
+
+  const setF = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const setM = (i, k) => (e) =>
+    setForm((f) => ({ ...f, members: f.members.map((m, j) => (j === i ? { ...m, [k]: e.target.value } : m)) }))
+
+  const saveTrack = async () => {
+    setSaving(true)
+    await onSave({ status, award })
+    setSaving(false)
+  }
+
+  const submitEdit = async () => {
+    if (saving) return
+    setSaving(true)
+    const ok = await onSave({
+      status,
+      award,
+      team: {
+        team: form.team,
+        org: form.org,
+        region: form.region,
+        email: form.email,
+        extra: form.extra,
+        advisors: form.advisors.split(/[、,，]/).map((s) => s.trim()).filter(Boolean),
+        members: form.members
+          .map((m) => ({ name: m.name.trim(), phone: m.phone.trim(), cls: m.cls.trim(), sid: m.sid.trim() }))
+          .filter((m) => m.name),
+      },
+    })
+    setSaving(false)
+    if (ok) setEditing(false)
+  }
+
+  const handleDelete = async () => {
+    if (deleting) return
+    setDeleting(true)
+    await onDelete()
+    setDeleting(false)
+  }
 
   const rows = [
     ['队伍名称', team.team || '未命名队伍'],
@@ -321,64 +405,104 @@ function TeamDetail({ team, canWrite, onSave }) {
 
   return (
     <div className="space-y-5">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 rounded-xl border border-ink-900/8 bg-white px-4 py-3 text-[13px]">
-        {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-ink-400">{k}</dt>
-            <dd className="min-w-0 break-words text-ink-900">{v || <span className="text-ink-400">—</span>}</dd>
+      {editing ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="队伍名称"><Input value={form.team} onChange={setF('team')} /></Field>
+            <Field label="院校" required><Input value={form.org} onChange={setF('org')} /></Field>
+            <Field label="所在赛区"><Input value={form.region} onChange={setF('region')} /></Field>
+            <Field label="电子邮箱"><Input type="email" value={form.email} onChange={setF('email')} /></Field>
           </div>
-        ))}
-      </dl>
 
-      <div>
-        <p className="mb-2 flex items-center gap-2 text-[12px] font-medium text-ink-500">
-          参赛成员
-          <span className={cx('tabular-nums', team.members.length === 4 ? 'text-ink-400' : 'text-amber-600')}>
-            {team.members.length} / 4
-          </span>
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {team.members.map((m, i) => (
-            <div key={`${m}-${i}`} className="rounded-xl border border-ink-900/8 bg-mist-50/60 px-3 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] text-ink-400">{String(i + 1).padStart(2, '0')}</span>
-                <span className="text-[13px] font-medium text-ink-900">{m}</span>
-                {i === 0 && <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">队长</span>}
-              </div>
-              <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
-                <dt className="text-ink-400">手机号</dt>
-                <dd className="tabular-nums text-ink-600">{team.phones[i] || '—'}</dd>
-                <dt className="text-ink-400">班级</dt>
-                <dd className="text-ink-600">{team.classes[i] || '—'}</dd>
-                <dt className="text-ink-400">学号</dt>
-                <dd className="tabular-nums text-ink-600">{team.sids[i] || '—'}</dd>
-              </dl>
+          <div>
+            <p className="mb-2 text-[12px] font-medium text-ink-500">参赛成员（第 1 名为队长，最多 4 名）</p>
+            <div className="space-y-2">
+              {form.members.map((m, i) => (
+                <div key={i} className="rounded-xl border border-ink-900/8 bg-mist-50/60 p-3">
+                  <div className="mb-2 flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-ink-400">{String(i + 1).padStart(2, '0')}</span>
+                    {i === 0 && <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">队长</span>}
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="姓名"><Input value={m.name} onChange={setM(i, 'name')} /></Field>
+                    <Field label="手机号"><Input value={m.phone} onChange={setM(i, 'phone')} inputMode="numeric" /></Field>
+                    <Field label="班级"><Input value={m.cls} onChange={setM(i, 'cls')} /></Field>
+                    <Field label="学号"><Input value={m.sid} onChange={setM(i, 'sid')} /></Field>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </div>
-
-      {team.advisors.length > 0 && (
-        <div>
-          <p className="mb-2 text-[12px] font-medium text-ink-500">指导教师</p>
-          <div className="flex flex-wrap gap-2">
-            {team.advisors.map((a) => (
-              <span key={a} className="rounded-lg border border-ink-900/8 bg-white px-2.5 py-1.5 text-[12.5px] text-ink-800">{a}</span>
-            ))}
           </div>
-        </div>
-      )}
 
-      {team.extra && (
-        <div>
-          <p className="mb-1.5 text-[12px] font-medium text-ink-500">报名备注</p>
-          <p className="rounded-xl bg-mist-100 px-4 py-3 text-[13px] leading-relaxed text-ink-700">{team.extra}</p>
-        </div>
+          <Field label="指导教师" hint="多位用「、」分隔，最多 2 位">
+            <Input value={form.advisors} onChange={setF('advisors')} />
+          </Field>
+          <Field label="报名备注">
+            <Textarea value={form.extra} onChange={setF('extra')} rows={3} />
+          </Field>
+        </>
+      ) : (
+        <>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 rounded-xl border border-ink-900/8 bg-white px-4 py-3 text-[13px]">
+            {rows.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-ink-400">{k}</dt>
+                <dd className="min-w-0 break-words text-ink-900">{v || <span className="text-ink-400">—</span>}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div>
+            <p className="mb-2 flex items-center gap-2 text-[12px] font-medium text-ink-500">
+              参赛成员
+              <span className={cx('tabular-nums', team.members.length === 4 ? 'text-ink-400' : 'text-amber-600')}>
+                {team.members.length} / 4
+              </span>
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {team.members.map((m, i) => (
+                <div key={`${m}-${i}`} className="rounded-xl border border-ink-900/8 bg-mist-50/60 px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-ink-400">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="text-[13px] font-medium text-ink-900">{m}</span>
+                    {i === 0 && <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">队长</span>}
+                  </div>
+                  <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
+                    <dt className="text-ink-400">手机号</dt>
+                    <dd className="tabular-nums text-ink-600">{team.phones[i] || '—'}</dd>
+                    <dt className="text-ink-400">班级</dt>
+                    <dd className="text-ink-600">{team.classes[i] || '—'}</dd>
+                    <dt className="text-ink-400">学号</dt>
+                    <dd className="tabular-nums text-ink-600">{team.sids[i] || '—'}</dd>
+                  </dl>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {team.advisors.length > 0 && (
+            <div>
+              <p className="mb-2 text-[12px] font-medium text-ink-500">指导教师</p>
+              <div className="flex flex-wrap gap-2">
+                {team.advisors.map((a) => (
+                  <span key={a} className="rounded-lg border border-ink-900/8 bg-white px-2.5 py-1.5 text-[12.5px] text-ink-800">{a}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {team.extra && (
+            <div>
+              <p className="mb-1.5 text-[12px] font-medium text-ink-500">报名备注</p>
+              <p className="rounded-xl bg-mist-100 px-4 py-3 text-[13px] leading-relaxed text-ink-700">{team.extra}</p>
+            </div>
+          )}
+        </>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="跟进状态" hint={`当前：${sm.label}`}>
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canWrite}>
+          <Select value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canEdit}>
             {STATUSES.map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
             ))}
@@ -386,7 +510,7 @@ function TeamDetail({ team, canWrite, onSave }) {
         </Field>
 
         <Field label="评奖" hint={`当前：${am.label}`}>
-          <Select value={award} onChange={(e) => setAward(e.target.value)} disabled={!canWrite}>
+          <Select value={award} onChange={(e) => setAward(e.target.value)} disabled={!canEdit}>
             {AWARDS.map((a) => (
               <option key={a.value || 'none'} value={a.value}>{a.label}</option>
             ))}
@@ -394,23 +518,43 @@ function TeamDetail({ team, canWrite, onSave }) {
         </Field>
       </div>
 
-      {canWrite ? (
+      {!canEdit && !canDelete ? (
+        <Banner kind="success">当前角色为只读，无法修改或删除报名信息。</Banner>
+      ) : editing ? (
         <div className="flex justify-end gap-2 pt-1">
-          <Btn
-            variant="primary"
-            loading={saving}
-            disabled={!dirty}
-            onClick={async () => {
-              setSaving(true)
-              await onSave({ status, award })
-              setSaving(false)
-            }}
-          >
-            保存
-          </Btn>
+          <Btn variant="ghost" onClick={() => setEditing(false)}>取消</Btn>
+          <Btn variant="primary" loading={saving} onClick={submitEdit}>保存修改</Btn>
+        </div>
+      ) : confirmDel ? (
+        <div className="space-y-3 rounded-xl border border-[#DC2626]/25 bg-[#DC2626]/[0.04] p-4">
+          <p className="text-[13px] leading-relaxed text-[#B91C1C]">
+            删除后不可恢复，确认删除「{team.team || team.name || '该队伍'}」的报名吗？
+          </p>
+          <div className="flex justify-end gap-2">
+            <Btn variant="ghost" size="sm" onClick={() => setConfirmDel(false)}>取消</Btn>
+            <Btn variant="danger" size="sm" loading={deleting} onClick={handleDelete}>确认删除</Btn>
+          </div>
         </div>
       ) : (
-        <Banner kind="success">当前角色为只读，无法修改报名状态与评奖。</Banner>
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          {canDelete && (
+            <Btn variant="danger" onClick={() => setConfirmDel(true)}>
+              <Trash2 className="h-3.5 w-3.5" />
+              删除报名
+            </Btn>
+          )}
+          {canEdit && (
+            <Btn variant="ghost" onClick={() => setEditing(true)}>
+              <Pencil className="h-3.5 w-3.5" />
+              编辑报名信息
+            </Btn>
+          )}
+          {canEdit && (
+            <Btn variant="primary" loading={saving} disabled={!trackDirty} onClick={saveTrack}>
+              保存
+            </Btn>
+          )}
+        </div>
       )}
     </div>
   )

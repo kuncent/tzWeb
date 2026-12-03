@@ -7,7 +7,7 @@
  * ============================================================ */
 
 export const PERMS = [
-  'leads.read', 'leads.update', 'leads.*',
+  'leads.read', 'leads.update', 'leads.delete', 'leads.*',
   'content.read', 'content.manage', 'content.*',
   'users.read', 'users.manage',
   'analytics.read', 'audit.read',
@@ -18,7 +18,7 @@ export const ROLES = {
   owner: ['*'],
   admin: ['leads.*', 'content.*', 'users.read', 'users.manage', 'analytics.read', 'audit.read', 'settings.manage'],
   manager: ['leads.*', 'content.*', 'users.read', 'analytics.read', 'audit.read', 'settings.manage'],
-  ops: ['leads.read', 'leads.update', 'content.read', 'analytics.read', 'settings.manage'],
+  ops: ['leads.read', 'leads.update', 'leads.delete', 'content.read', 'analytics.read', 'settings.manage'],
   /* 兼容旧账号 */
   editor: ['leads.*', 'content.*', 'content.read', 'users.read', 'analytics.read', 'settings.manage'],
   viewer: ['leads.read', 'content.read', 'analytics.read', 'settings.manage'],
@@ -48,7 +48,7 @@ export const ROLE_DESC = {
   owner: '全部权限，含用户管理（不可在新建下拉里选）',
   admin: '内容/线索/数据/SEO/GEO/操作日志 + 用户增删改',
   manager: '内容/线索/数据/SEO/GEO/操作日志 + 用户只读',
-  ops: '内容只读 + 线索读写 + 总览与访问统计',
+  ops: '内容只读 + 线索（含竞赛报名）读写与删除 + 总览与访问统计',
   editor: '旧角色兼容，建议升到经理',
   viewer: '旧角色兼容，建议降到运营/销售',
 }

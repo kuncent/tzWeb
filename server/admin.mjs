@@ -252,6 +252,44 @@ function queryLeads(search) {
   return rows
 }
 
+/* 竞赛报名信息整体回写：把结构化队伍拼回「队伍:… | 成员:…」note，
+   并同步队长（name/phone）与 phones/classes/sids 平行数组，保持与报名表同构。
+   返回空串表示成功，否则返回给前端的校验提示。 */
+function applyTeamEdit(row, t) {
+  if (!isPlainObj(t)) return '报名信息格式不正确'
+  const teamName = str(t.team, 60)
+  const org = str(t.org, 60)
+  const region = str(t.region, 40)
+  const email = str(t.email, 120)
+  const extra = str(t.extra, 500)
+  const advisors = (Array.isArray(t.advisors) ? t.advisors : []).map((v) => str(v, 40)).filter(Boolean).slice(0, 2)
+  const members = (Array.isArray(t.members) ? t.members : [])
+    .map((m) => ({ name: str(m?.name, 40), phone: str(m?.phone, 20), cls: str(m?.cls, 40), sid: str(m?.sid, 30) }))
+    .filter((m) => m.name)
+    .slice(0, 4)
+  if (!members.length) return '至少保留 1 名参赛成员'
+  if (!org) return '请填写院校名称'
+  for (let i = 0; i < members.length; i++) {
+    if (!members[i].phone) return i === 0 ? '请填写队长手机号' : `请填写第 ${i + 1} 名成员手机号`
+    if (!/^1\d{10}$/.test(members[i].phone)) return `第 ${i + 1} 名成员手机号格式不正确`
+  }
+  const parts = []
+  if (teamName) parts.push(`队伍:${teamName}`)
+  parts.push(`成员:${members.map((m) => m.name).join('、')}`)
+  if (advisors.length) parts.push(`指导:${advisors.join('、')}`)
+  if (email) parts.push(`邮箱:${email}`)
+  if (extra) parts.push(`备注:${extra}`)
+  row.name = members[0].name
+  row.phone = members[0].phone
+  row.org = org
+  row.region = region
+  row.note = parts.join(' | ').slice(0, 500)
+  row.phones = members.map((m) => m.phone)
+  row.classes = members.map((m) => m.cls)
+  row.sids = members.map((m) => m.sid)
+  return ''
+}
+
 /* ---------- 主处理器：url 形如 /admin/... ---------- */
 export async function handleAdmin(req, res, url, deps) {
   const { json, readBody } = deps
@@ -356,8 +394,14 @@ export async function handleAdmin(req, res, url, deps) {
     const rows = readJsonl(FILES.leads)
     if (!rows[idx]) return json(res, 404, { error: 'not-found' })
     const body = await readBody(req).catch(() => ({}))
+    /* 竞赛报名信息整体回写（队伍 / 成员 / 指导教师 / 邮箱 / 备注） */
+    if (body.team != null) {
+      const bad = applyTeamEdit(rows[idx], body.team)
+      if (bad) return json(res, 422, { error: 'invalid', message: bad })
+    }
     if (body.status) rows[idx].status = str(body.status, 20)
-    if (body.note != null) rows[idx].note = str(body.note, 500)
+    /* 通用线索才接受直接改 note；报名队伍由 team 回写，避免把结构化 note 改散 */
+    if (body.note != null && body.team == null) rows[idx].note = str(body.note, 500)
     /* 评奖：只接受约定码值，空串表示撤销评奖；非法值不入库 */
     if (body.award != null) {
       const award = str(body.award, 20)
@@ -367,6 +411,22 @@ export async function handleAdmin(req, res, url, deps) {
     rows[idx].updatedAt = new Date().toISOString()
     writeJsonlAtomic(FILES.leads, rows)
     return json(res, 200, { ok: true, item: { id: String(idx), ...rows[idx] } })
+  }
+  if ((m = sub.match(/^\/leads\/(\d+)$/)) && method === 'DELETE') {
+    if (!hasPerm(user, 'leads.delete')) return json(res, 403, { error: 'forbidden' })
+    const idx = Number(m[1])
+    const rows = readJsonl(FILES.leads)
+    if (!rows[idx]) return json(res, 404, { error: 'not-found' })
+    const [removed] = rows.splice(idx, 1)
+    writeJsonlAtomic(FILES.leads, rows)
+    recordAudit({
+      actor: user,
+      action: 'lead.delete',
+      target: String(idx),
+      diff: [{ path: 'name', from: removed.name || null, to: null }, { path: 'org', from: removed.org || null, to: null }],
+      ip,
+    })
+    return json(res, 200, { ok: true })
   }
 
   /* --- 用户管理 --- */

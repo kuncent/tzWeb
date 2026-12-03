@@ -51,6 +51,7 @@ export const listLeads = (params = {}) => {
   return request(`/leads${s ? `?${s}` : ''}`)
 }
 export const updateLead = (id, patch) => request(`/leads/${id}`, { method: 'PATCH', body: patch })
+export const deleteLead = (id) => request(`/leads/${id}`, { method: 'DELETE' })
 /* CSV 是附件下载，直接给 <a href> 用同源 cookie；带上与列表同一套筛选参数。 */
 export const leadsCsvUrl = (params = {}) => {
   const q = new URLSearchParams()

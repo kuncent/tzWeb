@@ -23,6 +23,7 @@ const ACTION_LABEL = {
   'user.delete': '删除用户',
   'user.password.reset': '重置密码',
   'user.password.self_reset': '自改密码',
+  'lead.delete': '删除线索/报名',
 }
 const ACTION_TONE = {
   'content.publish': 'brand',
@@ -33,6 +34,7 @@ const ACTION_TONE = {
   'user.delete': 'red',
   'user.password.reset': 'amber',
   'user.password.self_reset': 'neutral',
+  'lead.delete': 'red',
 }
 
 const fmtTs = (ts) => { const b = toBaseMs(ts); return Number.isFinite(b) ? new Date(b).toISOString().slice(0, 19).replace('T', ' ') : '—' }

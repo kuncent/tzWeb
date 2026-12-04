@@ -236,12 +236,13 @@ export default function Competition() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1060px] text-left text-[13px]">
+            <table className="w-full min-w-[1140px] text-left text-[13px]">
               <thead className="border-b border-ink-900/8 bg-mist-100/60 text-[12px] text-ink-500">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">提交时间</th>
                   <th className="px-4 py-2.5 font-medium">队伍</th>
                   <th className="px-4 py-2.5 font-medium">院校 / 赛区</th>
+                  <th className="px-4 py-2.5 font-medium">队长学院</th>
                   <th className="px-4 py-2.5 font-medium">队长</th>
                   <th className="px-4 py-2.5 font-medium">队员</th>
                   <th className="px-4 py-2.5 font-medium">指导教师</th>
@@ -271,9 +272,10 @@ export default function Competition() {
                       </td>
                       <td className="max-w-[220px] px-4 py-3">
                         <div className="truncate text-ink-700">{t.org || '—'}</div>
-                        <div className="truncate text-[12px] text-ink-400">
-                          {[t.college, t.region].filter(Boolean).join(' · ') || '—'}
-                        </div>
+                        <div className="truncate text-[12px] text-ink-400">{t.region || '—'}</div>
+                      </td>
+                      <td className="max-w-[160px] px-4 py-3">
+                        <div className="truncate text-ink-700" title="队长所在学院">{t.college || '—'}</div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-ink-900">{t.name || '—'}</div>
@@ -425,7 +427,6 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
   const rows = [
     ['队伍名称', team.team || '未命名队伍'],
     ['院校', team.org],
-    ['学院', team.college],
     ['所在赛区', team.region],
     ['队长', team.name],
     ['手机号', team.phone],
@@ -510,7 +511,7 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
                     <dt className="text-ink-400">手机号</dt>
                     <dd className="tabular-nums text-ink-600">{team.phones[i] || '—'}</dd>
                     <dt className="text-ink-400">学院</dt>
-                    <dd className="text-ink-600">{team.colleges[i] || '—'}</dd>
+                    <dd className="text-ink-600">{team.colleges[i] || (i === 0 ? team.college : '') || '—'}</dd>
                     <dt className="text-ink-400">班级</dt>
                     <dd className="text-ink-600">{team.classes[i] || '—'}</dd>
                     <dt className="text-ink-400">学号</dt>

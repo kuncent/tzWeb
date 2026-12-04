@@ -378,7 +378,13 @@ async function buildTeamsXlsx(rows) {
    GET 分页与 CSV 导出共用同一套过滤，确保「筛完导出」与「屏上看到」的一致。 */
 function queryLeads(search) {
   const q = new URLSearchParams(search || '')
-  let rows = readJsonl(FILES.leads).map((r, i) => ({ id: String(i), ...r }))
+  let rows = readJsonl(FILES.leads).map((r, i) => {
+    if (!String(r.source || '').startsWith('competition')) return { id: String(i), ...r }
+    /* 兼容历史报名：学院可能只写在 note 里，或只有队伍级 college，补成 colleges 平行数组 */
+    const college = str(r.college, 60) || noteValue(r.note, '学院')
+    const colleges = Array.isArray(r.colleges) && r.colleges.length ? r.colleges : (college ? [college] : [])
+    return { id: String(i), ...r, college, colleges }
+  })
   const term = str(q.get('q'), 60).toLowerCase()
   const status = str(q.get('status'), 20)
   const product = str(q.get('product'), 40)
@@ -535,7 +541,7 @@ export async function handleAdmin(req, res, url, deps) {
     if (!hasPerm(user, 'leads.read')) return json(res, 403, { error: 'forbidden' })
     /* 遵循当前筛选：与列表同一套 queryLeads，避免「筛完导出」与实际不一致 */
     const rows = queryLeads((req.url || '').split('?')[1] || '')
-    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '学院', '队员学院', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
+    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '队长学院', '队员学院', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
     const AWARD_LABEL = { first: '一等奖', second: '二等奖', third: '三等奖', excellent: '优秀奖' }
     const body = rows
       .map((r) => [r.ts, r.name, r.phone, memberPhonesCell(r), r.org, r.college || '', memberCollegesCell(r), r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))

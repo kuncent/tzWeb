@@ -1,4 +1,5 @@
-﻿import {
+﻿import { useState } from 'react'
+import {
   ArrowRight,
   Briefcase,
   Building2,
@@ -8,6 +9,7 @@
   LineChart,
   Landmark,
   ReceiptText,
+  Search,
   TrendingUp,
   Trophy,
   Users,
@@ -15,6 +17,7 @@
 import { Link } from 'react-router-dom'
 import { Reveal } from '../components/ui'
 import CompetitionCountdown from '../components/sections/CompetitionCountdown'
+import CompetitionQuery from '../components/sections/CompetitionQuery'
 
 /* ============================================================
  * 竞赛页 · 2026 年全国「数智财经综合应用大赛」
@@ -265,6 +268,8 @@ function Hero() {
 }
 
 export default function Competition() {
+  const [queryOpen, setQueryOpen] = useState(false)
+
   return (
     <div className="bg-white">
       <Hero />
@@ -530,13 +535,23 @@ export default function Competition() {
               <p className="relative mx-auto mt-3 max-w-[620px] text-[13.5px] leading-[1.9] text-white/60">
                 报名时间 2026.12.01 — 12.18 · 同校同学院最多 4 支队伍（以队长学院为准） · 每位选手限报一支队伍
               </p>
-              <Link
-                to="/competition/signup"
-                className="group relative mt-8 inline-flex items-center justify-center gap-2.5 rounded-full bg-[linear-gradient(135deg,#f9e2b4,#e8b863_60%,#cf9c37)] px-9 py-4 text-[15px] font-bold text-[#241704] shadow-[0_18px_40px_-14px_rgba(232,184,99,0.95)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_26px_50px_-16px_rgba(232,184,99,1)]"
-              >
-                立即报名
-                <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
-              </Link>
+              <div className="relative mt-8 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  to="/competition/signup"
+                  className="group inline-flex items-center justify-center gap-2.5 rounded-full bg-[linear-gradient(135deg,#f9e2b4,#e8b863_60%,#cf9c37)] px-9 py-4 text-[15px] font-bold text-[#241704] shadow-[0_18px_40px_-14px_rgba(232,184,99,0.95)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_26px_50px_-16px_rgba(232,184,99,1)]"
+                >
+                  立即报名
+                  <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setQueryOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-full border border-white/[0.22] bg-white/[0.07] px-7 py-4 text-[15px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-white/[0.14]"
+                >
+                  <Search className="h-4 w-4" />
+                  查询报名结果
+                </button>
+              </div>
               <p className="relative mt-7 text-[12.5px] text-white/45">
                 报名咨询：张老师 13751059857 · 陈老师 13533759386
               </p>
@@ -550,6 +565,8 @@ export default function Competition() {
           </div>
         </div>
       </section>
+
+      <CompetitionQuery open={queryOpen} onClose={() => setQueryOpen(false)} />
     </div>
   )
 }

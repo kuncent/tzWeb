@@ -128,6 +128,36 @@ function competitionTeamCount() {
   }
 }
 
+/* 报名结果查询：姓名与手机号都可被枚举，单独做一层比留资更宽松的节流，
+   避免被脚本用来遍历报名名单。 */
+const QUERY_RATE = new Map()
+const QUERY_WINDOW_MS = 60000
+const QUERY_MAX = 20
+function queryRateOk(ip) {
+  const now = Date.now()
+  if (QUERY_RATE.size > 5000) for (const [k, v] of QUERY_RATE) if (v.reset < now) QUERY_RATE.delete(k)
+  const rec = QUERY_RATE.get(ip)
+  if (!rec || rec.reset < now) {
+    QUERY_RATE.set(ip, { n: 1, reset: now + QUERY_WINDOW_MS })
+    return true
+  }
+  rec.n++
+  return rec.n <= QUERY_MAX
+}
+
+/* 竞赛报名的队伍名 / 成员姓名仍按约定压在 note 的「键:值 | 键:值」串里 */
+function compNoteValue(note, key) {
+  for (const part of String(note || '').split(' | ')) {
+    const at = part.indexOf(':')
+    if (at < 0) continue
+    if (part.slice(0, at).trim() === key) return part.slice(at + 1).trim()
+  }
+  return ''
+}
+function compNoteMembers(note) {
+  return compNoteValue(note, '成员').split('、').map((s) => s.trim()).filter(Boolean)
+}
+
 /* ---------- 2. 提示词：把「一堂课」压成可校验的 JSON ---------- */
 const LESSON_SYSTEM = `你是高校教研中心的课程设计助手，为教师生成可直接开讲的互动课堂脚本。
 只输出一个 JSON 对象，不要 markdown 代码块，不要任何解释文字。结构必须是：
@@ -476,6 +506,63 @@ export async function aiProxy(req, res, next) {
     }
     if (req.method !== 'GET') return json(res, 405, { error: 'method-not-allowed' })
     return json(res, 200, { deadline: COMPETITION_DEADLINE, teams: competitionTeamCount() })
+  }
+
+  /* 报名结果查询：输入姓名或手机号，精确匹配已提交的竞赛报名。
+     只回队伍、成员、学院、班级、状态与奖项，不回任何手机号/学号，避免二次泄露。 */
+  if (url === '/competition/query') {
+    allowCors(req, res)
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204).end()
+      return
+    }
+    if (req.method !== 'POST') return json(res, 405, { error: 'method-not-allowed' })
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || ''
+    if (!queryRateOk(ip)) return json(res, 429, { error: 'too-many', message: '查询过于频繁，请稍后再试' })
+    let q = {}
+    try {
+      q = await readBody(req)
+    } catch {
+      return json(res, 400, { error: 'bad-body' })
+    }
+    const keyword = str(q.keyword, 40)
+    if (!keyword) return json(res, 422, { error: 'invalid', fields: { keyword: '请输入姓名或手机号' } })
+    const isPhone = /^1\d{10}$/.test(keyword)
+    const matched = []
+    for (const r of readJsonl(FILES.leads)) {
+      if (!String(r.source || '').startsWith('competition')) continue
+      if (isPhone) {
+        const phones = Array.isArray(r.phones) ? r.phones : []
+        if (r.phone === keyword || phones.includes(keyword)) matched.push(r)
+      } else {
+        const names = compNoteMembers(r.note)
+        if (r.name === keyword || names.includes(keyword)) matched.push(r)
+      }
+    }
+    const items = matched.slice(-10).reverse().map((r) => {
+      const members = compNoteMembers(r.note)
+      const colleges = Array.isArray(r.colleges) ? r.colleges : []
+      const classes = Array.isArray(r.classes) ? r.classes : []
+      const advisors = Array.isArray(r.advisors) && r.advisors.length
+        ? r.advisors
+        : compNoteValue(r.note, '指导').split('、').map((s) => s.trim()).filter(Boolean)
+      return {
+        team: compNoteValue(r.note, '队伍') || '未命名队伍',
+        org: r.org || '',
+        college: r.college || colleges[0] || '',
+        region: r.region || '',
+        ts: r.ts || '',
+        status: r.status || 'new',
+        award: r.award || '',
+        advisors,
+        members: members.map((name, i) => ({
+          name,
+          college: colleges[i] || '',
+          cls: classes[i] || '',
+        })),
+      }
+    })
+    return json(res, 200, { total: matched.length, items })
   }
 
   if (url !== '/health' && url !== '/chat' && url !== '/classroom' && url !== '/prepare' && url !== '/lead') {

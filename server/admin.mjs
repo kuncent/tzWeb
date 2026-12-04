@@ -235,6 +235,34 @@ function csvCell(v) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
+/* 从竞赛报名 note 中取出「成员:张三、李四」的姓名列表 */
+function noteMembers(note) {
+  for (const part of String(note || '').split(' | ')) {
+    const at = part.indexOf(':')
+    if (at > 0 && part.slice(0, at).trim() === '成员') {
+      return part.slice(at + 1).split('、').map((s) => s.trim()).filter(Boolean)
+    }
+  }
+  return []
+}
+
+/* 队员手机号（队长之外），按 phones 与成员姓名平行对齐，导出成「姓名 手机号」串 */
+function memberPhonesCell(row) {
+  const phones = Array.isArray(row.phones) ? row.phones : []
+  if (phones.length < 2) return ''
+  const names = noteMembers(row.note)
+  return phones
+    .slice(1)
+    .map((p, i) => {
+      const phone = str(p, 20)
+      if (!phone) return ''
+      const name = names[i + 1]
+      return name ? `${name} ${phone}` : phone
+    })
+    .filter(Boolean)
+    .join('、')
+}
+
 /* 线索查询：读全表→按行号标 id→按 q/status/product/source 过滤→新到旧。
    GET 分页与 CSV 导出共用同一套过滤，确保「筛完导出」与「屏上看到」的一致。 */
 function queryLeads(search) {
@@ -375,10 +403,10 @@ export async function handleAdmin(req, res, url, deps) {
     if (!hasPerm(user, 'leads.read')) return json(res, 403, { error: 'forbidden' })
     /* 遵循当前筛选：与列表同一套 queryLeads，避免「筛完导出」与实际不一致 */
     const rows = queryLeads((req.url || '').split('?')[1] || '')
-    const head = ['提交时间', '姓名', '手机号', '单位', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
+    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
     const AWARD_LABEL = { first: '一等奖', second: '二等奖', third: '三等奖', excellent: '优秀奖' }
     const body = rows
-      .map((r) => [r.ts, r.name, r.phone, r.org, r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))
+      .map((r) => [r.ts, r.name, r.phone, memberPhonesCell(r), r.org, r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))
       .join('\r\n')
     res.writeHead(200, {
       'content-type': 'text/csv; charset=utf-8',

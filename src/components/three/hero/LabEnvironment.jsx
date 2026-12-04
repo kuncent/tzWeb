@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { buildClock } from './buildBus'
+import { ContactShade } from './kit'
 import { THEME } from '../../../theme'
 
 /* ============================================================
@@ -1801,6 +1802,15 @@ export default function LabEnvironment({ variant = 'embodied', amr = variant ===
       <mesh material={MAT.wall} position={[0, 4, -16]}>
         <planeGeometry args={[60, 12]} />
       </mesh>
+      {/* 接触阴影：算力架与机柜脚下各垫一张暗斑。没有它，这些设备在近黑的地板上
+          就是贴上去的贴片 —— 地面标线从脚下断开才读得出「它站在这儿」。 */}
+      {RACK_X.map((x) => (
+        <ContactShade key={`rack:${x}`} x={x} z={-6.4} radius={0.85} opacity={0.5} />
+      ))}
+      {(variant === 'chain' || variant === 'ai') &&
+        CAB_BACK_X.map((x) => (
+          <ContactShade key={`cab:${x}`} x={variant === 'ai' ? x * 1.1 : x} z={-5.0} radius={0.7} opacity={0.5} />
+        ))}
       {/* AMR 只在具身屏跑：它是实验室的零件，不是链与模型的零件 */}
       {amr && <PatrollingAmr />}
     </group>

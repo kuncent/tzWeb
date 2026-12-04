@@ -204,9 +204,9 @@ function shadeTex() {
 /** 贴地暗斑：ContactGlow 的反面。加色光斑只说“这里在发光”，
     而让一个小东西真正落地的是它自己遮住的那片暗 —— 没有它，
     0.2m 高的 AGV 在暗地板上就是一块贴上去的贴片（用户：要有 3D 感）*/
-export function ContactShade({ radius = 0.4, opacity = 0.55, y = 0.004 }) {
+export function ContactShade({ radius = 0.4, opacity = 0.55, y = 0.004, x = 0, z = 0 }) {
   return (
-    <mesh rotation-x={-Math.PI / 2} position-y={y}>
+    <mesh rotation-x={-Math.PI / 2} position={[x, y, z]}>
       <planeGeometry args={[radius * 2, radius * 2]} />
       <meshBasicMaterial map={shadeTex()} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
     </mesh>

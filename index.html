@@ -234,7 +234,12 @@
       #intro .it-curtain {
         fill: #fff;
       }
+      /* 收口那一刻把整块白幕交给带孔的那条路径：两者同色，切换无痕 */
+      #intro.it-open .it-curtain {
+        animation: it-curtain-off 1ms linear 0.3s forwards;
+      }
       #intro .it-hole {
+        fill: #fff;
         will-change: transform;
       }
       #intro .it-outline,
@@ -405,13 +410,22 @@
          正面定格，随后一条高光沿字形扫过 —— 旋转 0.58s + 定格扫光 0.46s，
          合计约 1s。六边形轮廓、辐条与节点都不跟着转。
          这 1s 同时压住六边形孔径：脚本里的 TURN_MS 不让它提前掀幕。
-         轴心必须按 view-box 钉在 (120,120)：这个组里除了字形还有扫光那条
-         280 高的矩形，fill-box 会把矩形也算进包围盒（getBBox 不受 clip 影响），
-         盒子被撑成 189×280、中心漂到 (94.9,140)，转起来就甩出六边形外。 */
-      #intro.it-turn .it-z-turn {
-        transform-box: view-box;
-        transform-origin: 120px 120px;
+         Z 独立成一个 <svg> 元素（与 .it-mark 同框、同 viewBox），旋转由合成
+         线程执行，.it-mark 那一层全程不重绘 —— 原来挂在 <g> 上时整枚标记每帧
+         都要重画，而这一秒正是着色器编译的时候。
+         轴心取盒子中心（= viewBox 的 120,120）：整只 svg 的 transform-origin
+         默认就是 50% 50%，不必再按 fill-box / view-box 去钉。 */
+      #intro .it-z-svg {
+        position: absolute;
+        left: 7%;
+        top: 7%;
+        width: 86%;
+        height: 86%;
+        z-index: 3;
+        overflow: visible;
         will-change: transform;
+      }
+      #intro.it-turn .it-z-svg {
         animation: it-y-turn 0.58s cubic-bezier(0.5, 0.05, 0.2, 1) forwards;
       }
       #intro .it-mark .it-hex {
@@ -463,21 +477,21 @@
          不挂 drop-shadow：模糊光晕叠在锐利字形上就是一圈毛边，而且它让被
          mask 遮罩、每帧都在改 dashoffset 的元素整块重绘滤镜；光晕交给
          舞台里的 .it-glow。 */
-      #intro .it-mark .it-z {
-        fill: url(#itg);
+      #intro .it-z-svg .it-z {
+        fill: url(#itgZ);
         fill-rule: evenodd;
       }
       /* 定格扫光：字形刀口里掠过的一条窄渐变带（见 defs 的 itSheenClip）。
          扫完透明度归零，不参与后面的收口。只在 .it-turn（落笔之后）跑：
          0.52s 起 + 0.46s = 0.98s，压在 TURN_MS(1000) 之内；旋转 0.58s
          落定，光正好在正面停稳时掠过。 */
-      #intro .it-mark .it-sheen {
+      #intro .it-z-svg .it-sheen {
         opacity: 0;
       }
-      #intro.it-turn .it-mark .it-sheen {
+      #intro.it-turn .it-z-svg .it-sheen {
         animation: it-sheen-on 0.46s linear 0.52s forwards;
       }
-      #intro.it-turn .it-mark .it-sheen-run {
+      #intro.it-turn .it-z-svg .it-sheen-run {
         transform: translateX(40px);
         will-change: transform;
         animation: it-sheen-run 0.46s cubic-bezier(0.45, 0.05, 0.55, 0.95) 0.52s forwards;
@@ -485,16 +499,16 @@
       /* 掠光过去之后字面不回到平涂：这层顶光在扫光收尾的同时淡入并留住，
          读作「光扫过去了，字被抛亮了」，而不是「光走了，字又扁回去」。
          0.64s 起 + 0.34s = 0.98s，和扫光同一刻收口。 */
-      #intro .it-mark .it-z-gloss {
+      #intro .it-z-svg .it-z-gloss {
         opacity: 0;
       }
-      #intro.it-turn .it-mark .it-z-gloss {
+      #intro.it-turn .it-z-svg .it-z-gloss {
         animation: it-gloss-on 0.34s ease-out 0.64s forwards;
       }
       /* 平头笔刷（butt）：起笔/收笔的截面是垂直于笔画的一条直线，起点又都
          放在字标剪影之外，不会像圆头刷那样用半个圆先啃出字标的一角。
          宽度只保证盖满自己那条笔画，越界的部分由各自的刀剪掉。 */
-      #intro .it-mark .it-z-brush {
+      #intro .it-z-svg .it-z-brush {
         fill: none;
         stroke: #fff;
         stroke-linecap: butt;
@@ -503,33 +517,33 @@
         animation: it-draw 0.22s cubic-bezier(0.42, 0.05, 0.22, 1) 0.36s forwards;
       }
       /* b1 上横（y80–89.8） */
-      #intro .it-mark .it-z-brush.b1 {
+      #intro .it-z-svg .it-z-brush.b1 {
         stroke-width: 12;
       }
       /* b2 斜笔：26 宽。字怀底端（y120.6）以下带身左缘一下子从 x111.4 跳到
          x101.5，19 宽的刷子在那一行只够到 x101.9，会在前竖脚下留一枚没写上
          的小三角（逐像素比对 tmp/zcheck.cjs 量出来的）。越界蹭到前竖 / 下横
          的部分由 itClipDiag 剪掉，所以宽一点没有副作用 */
-      #intro .it-mark .it-z-brush.b2 {
+      #intro .it-z-svg .it-z-brush.b2 {
         stroke-width: 26;
         animation-delay: 0.58s;
         animation-duration: 0.34s;
       }
       /* b3 下横（y147.7–160） */
-      #intro .it-mark .it-z-brush.b3 {
+      #intro .it-z-svg .it-z-brush.b3 {
         stroke-width: 13;
         animation-delay: 0.92s;
         animation-duration: 0.18s;
       }
       /* b4 前竖（x101.5–111.4，y89.8–120.6）：字怀底端以下并入斜笔，
          所以刀口就压在 y=120.6，再往下那截归 b2 */
-      #intro .it-mark .it-z-brush.b4 {
+      #intro .it-z-svg .it-z-brush.b4 {
         stroke-width: 13;
         animation-delay: 1.1s;
         animation-duration: 0.18s;
       }
       /* b5 后竖（x127.4–138.4）：顶上那道斜切由刀口还原 */
-      #intro .it-mark .it-z-brush.b5 {
+      #intro .it-z-svg .it-z-brush.b5 {
         stroke-width: 13;
         animation-delay: 1.28s;
         animation-duration: 0.18s;
@@ -859,6 +873,11 @@
           opacity: 0;
         }
       }
+      @keyframes it-curtain-off {
+        to {
+          opacity: 0;
+        }
+      }
 
       @media (max-width: 640px) {
         #intro .it-meta.tl,
@@ -959,35 +978,29 @@
          收口动作看下面那段脚本：孔径从标记自身的六边形轮廓起跳，
          保持六边形向外扩散，页面从形状里长出来。 -->
     <div id="intro" aria-hidden="true">
-      <!-- 白幕本体：一整块白 rect，mask 里用一枚可缩放的黑六边形挖孔。
-           孔在收口前 scale(0) —— 演出期间看不到页面；收口时先跳到标记自身的
-           六边形尺寸，再保持形状放大。描边跟着孔走，读作「轮廓向外扩散」。 -->
+      <!-- 白幕本体：收口前是一整块白 rect；收口时换成「整块白 + 六边形孔」的
+           evenodd 单路径，孔从标记自身的六边形尺寸起跳，保持形状放大。
+           描边两条跟着孔走，读作「轮廓向外扩散」。 -->
       <svg class="it-wipe" aria-hidden="true" focusable="false">
         <defs>
-          <mask
-            id="itHole"
-            maskUnits="userSpaceOnUse"
-            maskContentUnits="userSpaceOnUse"
-            x="0"
-            y="0"
-            width="100%"
-            height="100%"
-          >
-            <rect x="0" y="0" width="100%" height="100%" fill="#fff" />
-            <path
-              class="it-hole"
-              d="M0 -62 L53.7 -31 L53.7 31 L0 62 L-53.7 31 L-53.7 -31 Z"
-              fill="#000"
-              transform="scale(0)"
-            />
-          </mask>
+          
           <linearGradient id="itEdge" x1="0" y1="0" x2="1" y2="1">
             <stop stop-color="#1677FF" stop-opacity="0.62" />
             <stop offset="0.5" stop-color="#4FA9FF" stop-opacity="0.46" />
             <stop offset="1" stop-color="#25D4FF" stop-opacity="0.34" />
           </linearGradient>
         </defs>
-        <rect class="it-curtain" x="0" y="0" width="100%" height="100%" mask="url(#itHole)" />
+        <!-- 收口前：一整块白幕（不带孔），收口那一刻交给下面那条带孔路径 -->
+        <rect class="it-curtain" x="0" y="0" width="100%" height="100%" />
+        <!-- 收口：整块白 + 六边形孔（evenodd）合成一条路径，只做 transform。
+             外框画到 ±6000 是为了在小缩放下仍能盖满视口四角；
+             孔的边缘由每帧重绘保证锐利，而不再需要整屏 mask 的亮度缓冲。 -->
+        <path
+          class="it-hole"
+          fill-rule="evenodd"
+          d="M-6000 -6000 H6000 V6000 H-6000 Z M0 -62 L53.7 -31 L53.7 31 L0 62 L-53.7 31 L-53.7 -31 Z"
+          transform="scale(0)"
+        />
         <path
           class="it-outline-glow"
           d="M0 -62 L53.7 -31 L53.7 31 L0 62 L-53.7 31 L-53.7 -31 Z"
@@ -1016,6 +1029,47 @@
                 <stop offset="0.52" stop-color="#4FA9FF" />
                 <stop offset="1" stop-color="#25D4FF" />
               </linearGradient>
+              </defs>
+            <g class="it-spokes">
+              <line x1="120" y1="120" x2="120" y2="58" />
+              <line x1="120" y1="120" x2="173.7" y2="89" />
+              <line x1="120" y1="120" x2="173.7" y2="151" />
+              <line x1="120" y1="120" x2="120" y2="182" />
+              <line x1="120" y1="120" x2="66.3" y2="151" />
+              <line x1="120" y1="120" x2="66.3" y2="89" />
+            </g>
+            <circle class="it-inner" cx="120" cy="120" r="52" />
+            <path
+              class="it-hex"
+              pathLength="100"
+              d="M120 58 L173.7 89 L173.7 151 L120 182 L66.3 151 L66.3 89 Z"
+            />
+            <path
+              class="it-runner"
+              pathLength="100"
+              d="M120 58 L173.7 89 L173.7 151 L120 182 L66.3 151 L66.3 89 Z"
+            />
+            
+            <circle class="it-node" cx="120" cy="58" r="3.2" style="animation-delay: 0.44s" />
+            <circle class="it-node" cx="173.7" cy="89" r="3.2" style="animation-delay: 0.5s" />
+            <circle class="it-node cyan" cx="173.7" cy="151" r="3.2" style="animation-delay: 0.56s" />
+            <circle class="it-node" cx="120" cy="182" r="3.2" style="animation-delay: 0.62s" />
+            <circle class="it-node cyan" cx="66.3" cy="151" r="3.2" style="animation-delay: 0.68s" />
+            <circle class="it-node" cx="66.3" cy="89" r="3.2" style="animation-delay: 0.74s" />
+          </svg>
+          <!-- Z 字标独立成一层：绕 Y 轴旋转只作用于这一层。
+               它是 HTML 级 <svg> 元素，CSS transform 由合成线程执行 ——
+               原来挂在 .it-mark 里的 <g> 上时，整枚标记（六边形、辐条、节点）
+               每帧都要重绘，而那一秒正是着色器编译的时候。
+               五把刀与笔刷 mask、扫光/光泽渐变一并搬过来；
+               Z 自己的填充渐变另起一份 itgZ，不跨 svg 引用。 -->
+          <svg class="it-z-svg" viewBox="0 0 240 240" aria-hidden="true">
+            <defs>
+            <linearGradient id="itgZ" x1="34" y1="24" x2="206" y2="216" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#1677FF" />
+              <stop offset="0.52" stop-color="#4FA9FF" />
+              <stop offset="1" stop-color="#25D4FF" />
+            </linearGradient>
               <!-- 五支笔刷各自的刀口＝这笔笔画自己的边界（240 viewBox 里
                    按字形轮廓量出来）。五把刀互不重叠、合起来正好铺满字形，
                    所以任何一支刷子越界都蹭不到还没写到的那一笔。 -->
@@ -1103,34 +1157,8 @@
                 <stop offset="0.74" stop-color="#0A3E9E" stop-opacity="0.06" />
                 <stop offset="1" stop-color="#0A3E9E" stop-opacity="0.18" />
               </linearGradient>
-            </defs>
-            <g class="it-spokes">
-              <line x1="120" y1="120" x2="120" y2="58" />
-              <line x1="120" y1="120" x2="173.7" y2="89" />
-              <line x1="120" y1="120" x2="173.7" y2="151" />
-              <line x1="120" y1="120" x2="120" y2="182" />
-              <line x1="120" y1="120" x2="66.3" y2="151" />
-              <line x1="120" y1="120" x2="66.3" y2="89" />
-            </g>
-            <circle class="it-inner" cx="120" cy="120" r="52" />
-            <path
-              class="it-hex"
-              pathLength="100"
-              d="M120 58 L173.7 89 L173.7 151 L120 182 L66.3 151 L66.3 89 Z"
-            />
-            <path
-              class="it-runner"
-              pathLength="100"
-              d="M120 58 L173.7 89 L173.7 151 L120 182 L66.3 151 L66.3 89 Z"
-            />
-            <!-- Z 字标＝品牌标记的真实字形（public/images/brand-mark.svg）：
-                 外轮廓 15 点 + 上横与斜笔之间那枚封闭三角孔，
-                 整体按 logo 的 100×130 比例缩放后居中放进六边形。
-                 笔顺由 itZBrush 里五支笔刷的 delay 决定：
-                 上横 → 斜笔 → 下横（Z）→ 前竖 → 后竖。 -->
-            <!-- Z 字标单独成一个组：落笔后的绕 Y 轴旋转只作用于它，
-                 六边形与外圈保持不动 -->
-            <g class="it-z-turn">
+          </defs>
+            <g>
               <path
                 class="it-z"
                 mask="url(#itZBrush)"
@@ -1156,12 +1184,6 @@
                 </g>
               </g>
             </g>
-            <circle class="it-node" cx="120" cy="58" r="3.2" style="animation-delay: 0.44s" />
-            <circle class="it-node" cx="173.7" cy="89" r="3.2" style="animation-delay: 0.5s" />
-            <circle class="it-node cyan" cx="173.7" cy="151" r="3.2" style="animation-delay: 0.56s" />
-            <circle class="it-node" cx="120" cy="182" r="3.2" style="animation-delay: 0.62s" />
-            <circle class="it-node cyan" cx="66.3" cy="151" r="3.2" style="animation-delay: 0.68s" />
-            <circle class="it-node" cx="66.3" cy="89" r="3.2" style="animation-delay: 0.74s" />
           </svg>
         </div>
         <div class="it-copy">

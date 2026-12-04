@@ -7,6 +7,7 @@
    表现为「首屏渲染完之后又黑屏」。这里做进程级单例，并在探测后立即用
    WEBGL_lose_context 释放那个临时上下文，把名额还给真正的画布。 */
 let _gl
+let _renderer
 
 export function hasWebGL() {
   if (_gl !== undefined) return _gl
@@ -22,3 +23,23 @@ export function hasWebGL() {
   }
   return _gl
 }
+
+/** 显卡型号：同样只探一次、用完即弃。画质起始档与弱机判定都读它。 */
+export function gpuRenderer() {
+  if (_renderer !== undefined) return _renderer
+  if (typeof window === 'undefined') return (_renderer = '')
+  try {
+    const c = document.createElement('canvas')
+    const gl = c.getContext('webgl2') || c.getContext('webgl')
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info')
+    _renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : ''
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  } catch {
+    _renderer = ''
+  }
+  return _renderer
+}
+
+/** 软件光栅（无 GPU 的虚拟机 / 远程桌面）：MeshPhysicalMaterial 的清漆/光泽、
+    玻璃隔断这类纯逐像素开销在这类机器上一律收掉。 */
+export const isLowPowerGpu = () => /swiftshader|llvmpipe|software|basic render/i.test(gpuRenderer())

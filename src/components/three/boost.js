@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { isLowPowerGpu } from '../../lib/capability'
 
 /**
  * 统一提升真实 GLB 机型（T800 / Z1 / Go2 / Turtlebot3）的材质质感（自 KUN 具身教育实验室项目复用并强化）。
@@ -96,6 +97,9 @@ function toPhysical(src) {
 }
 
 export function boostModelMaterials(root) {
+  /* 弱机不升级：clearcoat / sheen 是纯逐像素开销，软件光栅上先把这一层收掉，
+     保留 GLB 自带的 MeshStandardMaterial（见 capability.js 的 isLowPowerGpu） */
+  if (isLowPowerGpu()) return
   root.traverse((o) => {
     if (!o.isMesh || !o.material) return
     const multi = Array.isArray(o.material)

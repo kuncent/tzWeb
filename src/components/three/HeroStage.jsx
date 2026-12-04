@@ -5,6 +5,7 @@ import { Bloom, EffectComposer, Noise, SMAA, ToneMapping, Vignette } from '@reac
 import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
 import { heroScenes } from '../../data/heroScenes'
+import { gpuRenderer, isLowPowerGpu } from '../../lib/capability'
 import { useCanvasVisibility } from '../../hooks/useCanvasVisibility'
 import { Floor, FloorBrand, damp } from './hero/kit'
 import { buildClock, getDevice, markHeroReady, selectDevice, subDevice } from './hero/buildBus'
@@ -20,16 +21,15 @@ import NeuralRig from './hero/NeuralRig'
  * 这一版把「卡」当一等公民处理。实测基线（Intel HD 630 / 1440×900）：
  * 上一版固定 dpr 上限 1.7 + 常开 DoF/SMAA，只有 6~9 fps。
  * 所以画质不再按 CPU 核数猜（核多不等于显存好），改成运行时自适应：
- * 量真实帧间隔，超预算就降档，只降不升 —— 升档会让 composer 反复重建，
- * 观感是"画质在呼吸"，比一直卡着更糟。
+ * 量真实帧间隔，超预算就降档，只降不升 —— 升档等于让画质「呼吸」，
+ * 比一直卡着更糟。而降的只是像素比：pass 组合固定，没有 composer 重建。
  * ============================================================ */
 
-/* tier 2 = 全开（Bloom 七级 + SMAA + Noise）；1 = Bloom 六级 + SMAA + Noise；
-   0 = 只留 Bloom + AGX + Vignette。DoF 已不在任何一档里（理由见下面 TIERS 的注释）。
-   cap = 每秒最多推几帧，它只是上限、不决定画质：早期用 24/30 的限帧想把跑不稳的
-   机器压成 30fps 跑稳，但实测这台机器 tier1 本来就能跑 56fps —— 那条 30 的线反而
-   成了唯一的卡顿来源（每两帧丢一帧，60Hz 屏上读作 30fps 的抽格）。现在 60/60/30：
-   跑得满就画满，跑不满的交给下面的自适应降档。
+/* 后处理链固定为 Bloom + AGX + Vignette + Noise + SMAA，DoF 早已摘掉
+   （理由见下面的消融表）。cap = 每秒最多推几帧，它只是上限、不决定画质：
+   早期用 24/30 的限帧想把跑不稳的机器压成 30fps 跑稳，但实测这台机器本来
+   就能跑 56fps —— 那条 30 的线反而成了唯一的卡顿来源（每两帧丢一帧，60Hz 屏上
+   读作 30fps 的抽格）。现在固定 60：跑得满就画满，跑不满的交给自适应降 dpr。
 
    bloom 的 intensity/radius 在这一版一起往下拧：radius 是泛光能摊开多远。
    真机截图上那层“整屏青绿雾 / 紫雾”不是地板 shader 画的，是 mipmapBlur 把
@@ -61,24 +61,28 @@ import NeuralRig from './hero/NeuralRig'
    cap 同时从 24/30 抬到 30/60：原来 tier1 那条 30 的线正是「3D 看着卡」的直接原因 ——
    实测这台机器在 tier1 上能跑 56fps，却被限帧器锁在 30，每两帧丢一帧。
    cap 只是上限，不会逼弱机多画；真正的保护交给下面的自适应降档。 */
-const TIERS = [
-  { dpr: 0.85, cap: 30, smaa: false, bloom: 0.2, bloomRadius: 0.2, bloomLevels: 5, sparkles: false },
-  { dpr: 1, cap: 60, smaa: true, bloom: 0.28, bloomRadius: 0.24, bloomLevels: 6, sparkles: false },
-  { dpr: 1.25, cap: 60, smaa: true, bloom: 0.32, bloomRadius: 0.26, bloomLevels: 7, sparkles: false },
-]
-/* 像素比不再是一个写死的倍数：dpr 1.5 在 1440×900 上是 2160×1350（2.25 倍像素），
+/* ―― 画质只有一个旋钮：像素比 ――
+   后处理 pass 的组合与限帧固定不变。切 pass（SMAA / Noise 的开关、bloom 级数）
+   要重建并重编译整条 composer：观感是「画质在呼吸」外加一次明显卡顿，而降分辨率
+   在这片辉光里没人看得出来 —— 消融表也早已说明「贵的不是 draw call 也不是三角形，
+   是像素」。所以自适应只往下调 dpr，档位给细：1.25 → 1 → 0.85 → 0.7 → 0.6。 */
+const DPR_STEPS = [1.25, 1, 0.85, 0.7, 0.6]
+const QUALITY = { cap: 60, bloom: 0.28, bloomRadius: 0.24, bloomLevels: 6 }
+/* 开屏遮罩还在时用半分辨率持续渲染：把着色器编译、纹理上传、DOM 看板挂载这些
+   「第一眼看不见的活」全藏在白幕后面，掀幕那一刻画面已经是热的（见 FrameDriver）。 */
+const MASK_DPR = 0.5
+/* 像素比不写死倍数：dpr 1.5 在 1440×900 上是 2160×1350（2.25 倍像素），
    而显示器的物理像素只有 1440×900 —— 多出来的那 1.25 倍纯属白烧，全部花在填充率上。
-   这里把「档位想要的倍数」与「设备真实像素比」取小：1x 屏最多按 1x 画（tier2 的 1.25
+   这里把「档位想要的倍数」与「设备真实像素比」取小：1x 屏最多按 1x 画（1.25
    在 1x 屏上自动退成 1.0，不超采样），2x 屏拿 1.25 仍然比 CSS 像素清晰。
-   低档 0.85 保留：那是给弱机的降分辨率，不是超采样。 */
-const dprOf = (tier) => {
+   低于 1 的档是给弱机的降分辨率，不是超采样。 */
+const dprOf = (step) => {
   if (Q_DPR && Q_DPR > 0) return Q_DPR
-  const t = TIERS[tier].dpr
+  const t = DPR_STEPS[step]
   const dev = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
   return t > 1 ? Math.min(t, Math.max(1, dev)) : t
 }
-/* 预算拿下一档的 cap 算（见 onWindow）：拿当前档算的话，限到 24fps 再以 26ms 当线，
-   量化后的真实帧时 33.4ms 永远超线，会一路降到底 */
+/* 预算按固定 cap 算（60fps → 22.5ms）：限帧不再随档变，自适应只动 dpr */
 const budgetOf = (cap) => (1000 / cap) * 1.35
 const WINDOW_MS = 1100
 
@@ -93,7 +97,7 @@ const DEV = import.meta.env.DEV
    它只多一份逐帧统计，不会改变画什么 —— 而消融开关会把代码路径改掉，
    开在生产上量出来的就不是用户看到的那个画面了 */
 const DBG = DEV || (typeof window !== 'undefined' && /[?&]dbg=1(?:&|$)/.test(window.location.search))
-const Q_TIER = DEV && QUERY && QUERY.has('tier') ? Math.max(0, Math.min(TIERS.length - 1, Number(QUERY.get('tier')))) : null
+const Q_TIER = DEV && QUERY && QUERY.has('tier') ? Math.max(0, Math.min(DPR_STEPS.length - 1, Number(QUERY.get('tier')))) : null
 const Q_DPR = DEV && QUERY && QUERY.has('dpr') ? Number(QUERY.get('dpr')) : null
 /* ?cap=1000 拆限帧：消融实验要量一层的裸成本，限在 24fps 会把改进全部掩盖掉 */
 const Q_CAP = DEV && QUERY && QUERY.has('cap') ? Number(QUERY.get('cap')) : null
@@ -116,27 +120,20 @@ const showRig = (name) => !AB || AB.rigs.includes(name)
    commit 前会被反复 render（子树挂起 → 丢弃 → 重试），而 useState 的惰性初始化器
    会在每次 render 尝试里重跑。若这里每次都建一个 WebGL 上下文，就会被并发重放
    几十次，瞬间打满浏览器上下文硬上限 → 最旧的首屏画布被丢弃（黑屏）。
-   缓存后无论重放多少次，全局只建一个探测上下文，且用完即弃。 */
-let _startTier
-function guessStartTier() {
-  if (_startTier !== undefined) return _startTier
-  if (typeof navigator === 'undefined') return (_startTier = 2)
-  try {
-    const c = document.createElement('canvas')
-    const gl = c.getContext('webgl2') || c.getContext('webgl')
-    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info')
-    const r = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : ''
-    /* 用完即弃：这个探测上下文不释放就会常驻占一个名额，而 WebGL 上下文总数
-       有硬上限，攒够就把最旧的首屏画布顶掉（黑屏诱因） */
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
-    /* 软件光栅（无 GPU 的虚拟机 / 远程桌面）直接最低档 */
-    if (/swiftshader|llvmpipe|software|basic render/i.test(r)) return (_startTier = 0)
-    if (/intel.*(hd|uhd) (graphics )?[3-6]\d{2}/i.test(r)) return (_startTier = 1)
-  } catch {
-    /* 探测失败就走默认高档，交给自适应降下来 */
-  }
-  return (_startTier = (navigator.hardwareConcurrency || 4) >= 8 ? 2 : 1)
+   探测本身也只做一次：显卡型号走 capability.js 的全局单例，用完即弃。 */
+let _startStep
+function guessStartStep() {
+  if (_startStep !== undefined) return _startStep
+  if (typeof navigator === 'undefined') return (_startStep = 0)
+  const r = gpuRenderer()
+  /* 软件光栅（无 GPU 的虚拟机 / 远程桌面）直接最低档 */
+  if (isLowPowerGpu()) return (_startStep = DPR_STEPS.length - 1)
+  if (/intel.*(hd|uhd) (graphics )?[3-6]\d{2}/i.test(r)) return (_startStep = 1)
+  return (_startStep = (navigator.hardwareConcurrency || 4) >= 8 ? 0 : 1)
 }
+/* 弱机一次性判定：只决定「画什么」，不参与自适应 —— 物理材质升级与玻璃隔断
+   这类纯逐像素开销只在软件光栅上收掉，切换时不会重建任何东西。 */
+const LOW_POWER = isLowPowerGpu()
 
 /** 限帧驱动：把 Canvas 的 frameloop 切成 demand 之后，逐帧就得自己推。
     一个 rAF + 一次 invalidate，没别的开销；降档时 cap 变了会重建循环。
@@ -156,23 +153,18 @@ function FrameDriver({ cap, active = true }) {
   useEffect(() => {
     let raf = 0
     let last = 0
-    /* 遮罩还在上面时只画到「舞台报就绪」为止：three 的程序链接与后处理合成都
-       发生在前几帧，这几帧足够让它编完；再多画的全是遮罩下面的死像素，
-       还会跟开屏收口抢主线程。等 #intro 移除（active=true）才恢复正常节拍。 */
-    let warm = 0
     const VSYNC = 1000 / 60
     const step = Math.max(1, Math.floor(1000 / cap / VSYNC))
     const min = step * VSYNC - 2
     const loop = (now) => {
       raf = requestAnimationFrame(loop)
-      /* 遮罩还在上面时只推必要的帧：StageReady 报「已就绪」就停；
-         万一它还要再核一两帧（程序还没链接完），最多补到 8 帧。
-         旧写法写死 3 帧 —— 若第三帧还有程序在编，StageReady 永远等不到
-         下一帧，遮罩只能吃 5.2s 的兜底。 */
-      if (!live.current && (window.__heroReadyArmed || warm >= 8)) return
+      /* 画布滚出视口就不推帧（frameloop 本来就是 never）。遮罩期间照常推：
+         那一段用半分辨率持续渲染，把着色器编译、纹理上传、DOM 看板挂载全藏在
+         白幕后面，掀幕那一刻画面已经是热的。旧写法只预热 8 帧就停，于是资产在
+         掀幕之后才落地，正好撞上用户看见的第一眼。 */
+      if (!live.current) return
       if (now - last < min) return
       last = now
-      if (!live.current) warm += 1
       invalidate()
     }
     raf = requestAnimationFrame(loop)
@@ -504,6 +496,7 @@ function StageReady({ onPainted }) {
     window.__heroFrames = 0
     window.__heroReadyArmed = false
     window.__heroWarmFrames = 0
+    window.__heroAssetsReady = false
   }, [])
   /* 首帧就绪回调走 ref：onPainted 是父级内联箭头，useFrame 只挂一次不能跟着换 */
   const cb = useRef(onPainted)
@@ -535,6 +528,10 @@ function StageReady({ onPainted }) {
       /* 取不到程序信息就当还没成，下一帧再核 */
       return
     }
+    /* 资产还没落地（Suspense 未 resolve）就继续等：这一段是遮罩下面的活，
+       掀幕之后才付账就变成用户看见的第一眼卡顿。遮罩自己有 5.2s 硬兜底，
+       不怕这里一直等不到。 */
+    if (typeof window !== 'undefined' && !window.__heroAssetsReady) return
     armed.current = true
     if (typeof window !== 'undefined') {
       window.__heroPrograms = programs.length
@@ -554,6 +551,18 @@ function StageReady({ onPainted }) {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(finish, { timeout: 300 })
     else setTimeout(finish, 0)
   })
+  return null
+}
+
+/** 资产到位信号：放在 Suspense 里，Scene 真挂上（纹理与几何都已在树上）才置位。
+    StageReady 等它 —— 遮罩期间用半分辨率持续渲染，就是为这一段付账。 */
+function AssetsReady() {
+  useEffect(() => {
+    if (typeof window !== 'undefined') window.__heroAssetsReady = true
+    return () => {
+      if (typeof window !== 'undefined') window.__heroAssetsReady = false
+    }
+  }, [])
   return null
 }
 
@@ -603,10 +612,9 @@ function KeyLight({ accent }) {
   return <pointLight ref={ref} position={[2.4, 3.2, 3.4]} intensity={16} distance={16} decay={1.8} color={accent} />
 }
 
-function Scene({ idx, cmd, tier, panelLayout, still }) {
+function Scene({ idx, cmd, panelLayout, still }) {
   const accent = heroScenes[idx].accent
   const LOOK = heroScenes[idx].cam.look
-  const q = TIERS[tier]
   return (
     <>
       {/* 底色压到页脚基座 night（#06080d）：与解决方案首屏主色调互换后，首页走深近黑 */}
@@ -633,7 +641,7 @@ function Scene({ idx, cmd, tier, panelLayout, still }) {
       <group name="lab-room" position={[LOOK[0], 0, LOOK[2]]} rotation-y={-VIEW_YAW}>
         <group position={[-LOOK[0], 0, -LOOK[2]]}>
           {(AB ? AB.floor : true) && <Floor accent={accent} />}
-          {(AB ? AB.lab : true) && <LabEnvironment variant={heroScenes[idx].id} lite={tier === 0} />}
+          {(AB ? AB.lab : true) && <LabEnvironment variant={heroScenes[idx].id} lite={LOW_POWER} />}
           {(AB ? AB.floor : true) && <FloorBrand variant={heroScenes[idx].id} />}
         </group>
       </group>
@@ -643,7 +651,7 @@ function Scene({ idx, cmd, tier, panelLayout, still }) {
       )}
 
       {/* 环境贴图：机械臂与人形的白壳/金属靠它，没这张图 PBR 就是死灰 */}
-      <Environment resolution={tier >= 2 ? 128 : 64} frames={1}>
+      <Environment resolution={LOW_POWER ? 64 : 128} frames={1}>
         <Lightformer form="rect" intensity={1.5} color="#dfeaf8" position={[0, 4, 0]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} />
         <Lightformer form="rect" intensity={0.95} color={accent} position={[-5, 2, 1]} rotation-y={Math.PI / 2} scale={[5, 2.4, 1]} />
         <Lightformer form="rect" intensity={0.85} color="#cfe2ff" position={[5, 2.4, 0]} rotation-y={-Math.PI / 2} scale={[5, 2.6, 1]} />
@@ -658,7 +666,7 @@ function Scene({ idx, cmd, tier, panelLayout, still }) {
               光照与白平衡后能到 1.6+），于是一整排天花灯带、机柜灯珠、工位屏都在泛光，
               mipmapBlur 把它们摊成一层幕 —— “没有质感”的第一成因。
               只让真正的 LED、内核、数据包过阈值：泛光要落在点上，不是落在面上。 */}
-          <Bloom intensity={q.bloom} luminanceThreshold={1.8} luminanceSmoothing={0.1} mipmapBlur radius={q.bloomRadius} levels={q.bloomLevels} />
+          <Bloom intensity={QUALITY.bloom} luminanceThreshold={1.8} luminanceSmoothing={0.1} mipmapBlur radius={QUALITY.bloomRadius} levels={QUALITY.bloomLevels} />
           {/* 这里原来挂着一层 DepthOfField。逐档消融量出来它是整条后处理链里最贵的一项：
               1440×900 下 ~20ms/帧（全链 17ms → 37ms），而画面得到的只是背景再糊一点。
               背景本身已经被 Bloom 与环境雾柔化，DoF 的边际收益读不出来，所以整条摘掉。 */}
@@ -670,8 +678,11 @@ function Scene({ idx, cmd, tier, panelLayout, still }) {
               画面四角不再一路压到近黑，实验室的墙体与地台边缘能读出轮廓。
               仍保留压角（它是把视线收进中央的手段），只是不再吃掉四周那一档 */}
           <Vignette eskil={false} offset={0.34} darkness={0.82} />
-          {tier >= 1 && <Noise opacity={0.022} />}
-          {q.smaa && <SMAA />}
+          {/* 抗锯齿与噪点两档都常开：pass 组合固定，降档只动 dpr。
+              弱机以前靠「关 SMAA」省预算，代价是细灯带与牌边出现锯齿抖动 ——
+              那是画面最容易被读成廉价的地方，比多画一遍全屏 pass 贵得多。 */}
+          <Noise opacity={0.022} />
+          <SMAA />
         </EffectComposer>
       )}
     </>
@@ -681,7 +692,7 @@ function Scene({ idx, cmd, tier, panelLayout, still }) {
 export default function HeroStage({ idx, cmd, panelLayout = false, still = false, onContextLost, onContextRestored, onPainted }) {
   /* 屏外停帧：首屏滚走以后不该再吃 GPU */
   const { ref, visible } = useCanvasVisibility('-140px')
-  const [tier, setTier] = useState(Q_TIER !== null && Number.isFinite(Q_TIER) ? Q_TIER : guessStartTier)
+  const [tier, setTier] = useState(Q_TIER !== null && Number.isFinite(Q_TIER) ? Q_TIER : guessStartStep)
   /* 开屏遮罩还在时先不跑循环（只留 FrameDriver 的开头三帧，见那里的注释）：
      #intro 被移除就是遮罩演完了。120ms 轮询比 MutationObserver 便宜 ——
      只在开屏这三秒里跑，且每次只查一个 id */
@@ -693,32 +704,23 @@ export default function HeroStage({ idx, cmd, panelLayout = false, still = false
     }, 120)
     return () => clearInterval(iv)
   }, [introGone])
-  const lock = useRef(Q_TIER !== null && Number.isFinite(Q_TIER) ? 2 : 0)
   const bad = useRef(0)
   const bootAt = useRef(typeof performance !== 'undefined' ? performance.now() : 0)
 
-  /* 自适应降档：连续两个窗口超预算才动手（单窗抖动多是切屏那一瞬的编译尖峰），
-     降完把 lock 拉高，之后即使很闲也不升 —— 见文件头的理由。
-
-     片头期间只攒证据、不动手：出厂动画那 5.4s 里，帧时的组成有 GLB 落地、
-     着色器首次编译、DOM 看板挂载 —— 都不是“这个机器跑不动这画面”的证据。
-     而降档本身要重建 composer，dof/smaa 一开关就是整套后处理重编译（火焰图上
-     (program) 自时间 879ms）：在片头里降档，等于在用户看第一段动画时把他卡一下
-     —— 比不降还糟。降档推到片头结束之后，那时他要么已经在往下读、要么画面
-     已经静止，那一跳他看不见。
-     但计数不能停：弱机整个片头都在超预算，那正是该降的硬证据。所以片头里把
-     阀门抬到 4 个连续窗口（单窗尖峰会把计数归零，能凑足 4 个就不是编译抖的），
-     片头一结束立刻照办 —— 不因为“不在片中降”就把弱机多卡六秒。
-     15s 是兜底：极端情况下模型一直不落地，不能因此把自适应整个锁死 */
+  /* 自适应降档：连续两个窗口超预算才动手（单窗抖动多是切屏那一瞬的编译尖峰）。
+     只降 dpr、不升 —— 升档等于让画质「呼吸」；而现在没有 pass 要重建了，
+     降一档只是换一次绘制缓冲尺寸，用户看不见那一跳。
+     片头期间把阀门抬到 4 个连续窗口：那段帧时里混着着色器首次编译、纹理上传与
+     DOM 看板挂载，单窗尖峰会把计数归零，能凑足 4 个就不是编译抖的。
+     降到 0.6 就不再往下降 —— 再低就是马赛克了。 */
   const onWindow = useCallback(
     (ms) => {
-      if (lock.current > 1) return
-      const budget = budgetOf(TIERS[Math.max(0, tier - 1)]?.cap ?? 60)
+      if (tier <= 0) return
+      const budget = budgetOf(QUALITY.cap)
       bad.current = ms > budget ? bad.current + 1 : 0
       const cine = heroScenes[idx]?.id === 'embodied' && buildClock.t < BUILD_END && performance.now() - bootAt.current < 15000
       if (bad.current >= (cine ? 4 : 2)) {
         bad.current = 0
-        lock.current += 1
         setTier((t) => Math.max(0, t - 1))
       }
     },
@@ -727,7 +729,7 @@ export default function HeroStage({ idx, cmd, panelLayout = false, still = false
 
   useEffect(() => {
     if (!DBG) return
-    window.__heroState = { visible, introGone, tier, cap: TIERS[tier].cap }
+    window.__heroState = { visible, introGone, tier, cap: QUALITY.cap }
   }, [visible, introGone, tier])
 
   /* 体检开关：现场遇到「卡」要能不改代码就把帧率/纹理/调用数读出来，
@@ -742,7 +744,9 @@ export default function HeroStage({ idx, cmd, panelLayout = false, still = false
     <Canvas
       ref={ref}
       frameloop={visible ? 'demand' : 'never'}
-      dpr={dprOf(tier)}
+      /* 遮罩期间先按半分辨率画（见 MASK_DPR）：把编译与上传藏在白幕后面，
+         掀幕那一刻才换回真实像素比 —— 那一跳是换绘制缓冲，不是重编译。 */
+      dpr={introGone ? dprOf(tier) : MASK_DPR}
       camera={{ position: heroScenes[0].cam.pos, fov: heroScenes[0].cam.fov || 40 }}
       gl={{ antialias: false, powerPreference: 'high-performance', toneMappingExposure: 1.12 }}
       /* 点空白（射线没打中任何拾取靶）= 解锁回全景：聚焦态需要一个不藏菜单的退出口。
@@ -758,14 +762,15 @@ export default function HeroStage({ idx, cmd, panelLayout = false, still = false
       }}
     >
       <Suspense fallback={null}>
-        <Scene idx={idx} cmd={cmd} tier={tier} panelLayout={panelLayout} still={still} />
+        <Scene idx={idx} cmd={cmd} panelLayout={panelLayout} still={still} />
+        <AssetsReady />
       </Suspense>
       {/* 故意放在 Suspense 外面：挡在里面会跟着 GLB 一起被挂起，那“第三帧”
          就变成“模型到位那一帧”，比用户选的那条界晚了一整跳网络 */}
       <StageReady onPainted={onPainted} />
       <ContextGuard onLost={onContextLost} onRestored={onContextRestored} />
       <DevBridge onWindow={onWindow} tier={tier} />
-      <FrameDriver cap={Q_CAP && Q_CAP > 0 ? Q_CAP : TIERS[tier].cap} active={introGone} />
+      <FrameDriver cap={Q_CAP && Q_CAP > 0 ? Q_CAP : QUALITY.cap} active={visible} />
     </Canvas>
   )
 }

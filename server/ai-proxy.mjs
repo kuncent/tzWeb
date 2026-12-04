@@ -528,7 +528,7 @@ export async function aiProxy(req, res, next) {
       if (Object.keys(err).length) return json(res, 422, { error: 'invalid', fields: err })
 
       /* 竞赛报名额外规则（source 以 competition 开头）：
-         · 4 名成员各填 11 位手机号 + 班级 + 学号，队内手机号 / 学号去重（前端先挡，服务端兜底）；
+         · 4 名成员各填 11 位手机号 + 学院 + 班级 + 学号，队内手机号 / 学号去重（前端先挡，服务端兜底）；
          · 每位选手限报一支队伍：手机号全局唯一，学号按「学校 + 学号」唯一；
          · 同一学校同一学院最多报名 4 支队伍：按 org + college 精确匹配计数。 */
       const isComp = String(body.source || '').startsWith('competition')
@@ -538,14 +538,21 @@ export async function aiProxy(req, res, next) {
         const phone3 = str(body.phone3, 20)
         const phone4 = str(body.phone4, 20)
         const phones = [phone, phone2, phone3, phone4]
-        const college = str(body.college, 60)
+        const colleges = (Array.isArray(body.colleges) ? body.colleges : []).slice(0, 4).map((v) => str(v, 60))
+        /* 队伍归属学院按队长（成员 01）所在学院计，用于「同校同学院最多 4 支」的计数 */
+        const college = colleges[0] || str(body.college, 60)
+        const advisors = (Array.isArray(body.advisors) ? body.advisors : []).map((v) => str(v, 40)).filter(Boolean).slice(0, 2)
+        const advisorPhones = (Array.isArray(body.advisorPhones) ? body.advisorPhones : []).slice(0, 2).map((v) => str(v, 20))
         const classes = (Array.isArray(body.classes) ? body.classes : []).slice(0, 4).map((v) => str(v, 40))
         const sids = (Array.isArray(body.sids) ? body.sids : []).slice(0, 4).map((v) => str(v, 30))
         const keyAt = (i) => (i === 0 ? 'phone' : `phone${i + 1}`)
         const compErr = {}
-        if (!college) compErr.college = '请填写学院名称'
+        if (!advisors.length) compErr.a1 = '请填写指导教师 01'
+        if (!/^1\d{10}$/.test(advisorPhones[0] || '')) compErr.a1Phone = '请输入正确的 11 位手机号'
+        if (advisorPhones[1] && !/^1\d{10}$/.test(advisorPhones[1])) compErr.a2Phone = '请输入正确的 11 位手机号'
         for (let i = 0; i < 4; i++) {
           if (!/^1\d{10}$/.test(phones[i])) compErr[keyAt(i)] = '请输入正确的 11 位手机号'
+          if (!colleges[i]) compErr[`col${i + 1}`] = '请填写学院'
           if (!classes[i]) compErr[`cls${i + 1}`] = '请填写班级'
           if (!sids[i]) compErr[`sid${i + 1}`] = '请填写学号'
         }
@@ -600,12 +607,12 @@ export async function aiProxy(req, res, next) {
               (r) => (r.org || '').trim() === orgNorm && competitionCollege(r) === college,
             ).length
             if (collegeCount >= 4) {
-              compErr.college = `该学院已报名 ${collegeCount} 支队伍，同一学校同一学院最多 4 支`
+              compErr.col1 = `该学院已报名 ${collegeCount} 支队伍，同一学校同一学院最多 4 支`
             }
           }
         }
         if (Object.keys(compErr).length) return json(res, 422, { error: 'invalid', fields: compErr })
-        compFields = { phones, classes, sids, college }
+        compFields = { phones, colleges, classes, sids, college, advisors, advisorPhones }
       }
 
       const record = {
@@ -617,6 +624,9 @@ export async function aiProxy(req, res, next) {
       }
       if (compFields) {
         record.college = compFields.college
+        record.colleges = compFields.colleges
+        record.advisors = compFields.advisors
+        record.advisorPhones = compFields.advisorPhones
         record.phones = compFields.phones
         record.classes = compFields.classes
         record.sids = compFields.sids

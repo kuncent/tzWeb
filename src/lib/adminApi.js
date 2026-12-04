@@ -59,6 +59,12 @@ export const leadsCsvUrl = (params = {}) => {
   const s = q.toString()
   return `${BASE}/leads.csv${s ? `?${s}` : ''}`
 }
+export const leadsXlsxUrl = (params = {}) => {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
+  const s = q.toString()
+  return `${BASE}/leads.xlsx${s ? `?${s}` : ''}`
+}
 
 /* ---------- 用户 ---------- */
 export const listUsers = () => request('/users')

@@ -9,7 +9,7 @@
  * 权限：编辑需 leads.update，删除需 leads.delete（运营角色两者都有）。
  * ============================================================ */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Building2, Download, GraduationCap, Inbox as InboxIcon, Pencil, RefreshCw, Search, Trash2, Trophy, Users } from 'lucide-react'
+import { Building2, Download, FileSpreadsheet, GraduationCap, Inbox as InboxIcon, Pencil, RefreshCw, Search, Trash2, Trophy, Users } from 'lucide-react'
 import * as api from '../lib/adminApi'
 import { useAuth } from './AuthContext'
 import {
@@ -106,10 +106,12 @@ export default function Competition() {
           team: p.team,
           college: r.college || p.college,
           members,
-          advisors: p.advisors,
+          advisors: Array.isArray(r.advisors) && r.advisors.length ? r.advisors : p.advisors,
+          advisorPhones: Array.isArray(r.advisorPhones) ? r.advisorPhones : [],
           email: p.email,
           extra: p.extra,
           phones: Array.isArray(r.phones) ? r.phones : [],
+          colleges: Array.isArray(r.colleges) ? r.colleges : [],
           classes: Array.isArray(r.classes) ? r.classes : [],
           sids: Array.isArray(r.sids) ? r.sids : [],
         }
@@ -171,9 +173,15 @@ export default function Competition() {
             刷新
           </Btn>
           <a href={api.leadsCsvUrl({ source: SOURCE })}>
-            <Btn variant="dark" size="sm">
+            <Btn variant="ghost" size="sm">
               <Download className="h-3.5 w-3.5" />
               导出 CSV
+            </Btn>
+          </a>
+          <a href={api.leadsXlsxUrl({ source: SOURCE })}>
+            <Btn variant="dark" size="sm">
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              导出 Excel
             </Btn>
           </a>
         </div>
@@ -323,14 +331,18 @@ function teamToForm(team) {
   return {
     team: team.team || '',
     org: team.org || '',
-    college: team.college || '',
     region: team.region || '',
     email: team.email || '',
     extra: team.extra || '',
-    advisors: (team.advisors || []).join('、'),
+    adv1: team.advisors[0] || '',
+    adv2: team.advisors[1] || '',
+    adv1Phone: team.advisorPhones[0] || '',
+    adv2Phone: team.advisorPhones[1] || '',
     members: Array.from({ length: 4 }, (_, i) => ({
       name: team.members[i] || '',
       phone: team.phones[i] || '',
+      /* 老报名只有队伍级学院，回填到队长一行，避免编辑时被判为空 */
+      college: team.colleges[i] || (i === 0 ? team.college || '' : ''),
       cls: team.classes[i] || '',
       sid: team.sids[i] || '',
     })),
@@ -371,19 +383,31 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
   const submitEdit = async () => {
     if (saving) return
     setSaving(true)
+    const advisorPairs = [
+      [form.adv1, form.adv1Phone],
+      [form.adv2, form.adv2Phone],
+    ]
+      .map(([name, phone]) => [name.trim(), phone.trim()])
+      .filter(([name]) => name)
     const ok = await onSave({
       status,
       award,
       team: {
         team: form.team,
         org: form.org,
-        college: form.college,
         region: form.region,
         email: form.email,
         extra: form.extra,
-        advisors: form.advisors.split(/[、,，]/).map((s) => s.trim()).filter(Boolean),
+        advisors: advisorPairs.map(([name]) => name),
+        advisorPhones: advisorPairs.map(([, phone]) => phone),
         members: form.members
-          .map((m) => ({ name: m.name.trim(), phone: m.phone.trim(), cls: m.cls.trim(), sid: m.sid.trim() }))
+          .map((m) => ({
+            name: m.name.trim(),
+            phone: m.phone.trim(),
+            college: m.college.trim(),
+            cls: m.cls.trim(),
+            sid: m.sid.trim(),
+          }))
           .filter((m) => m.name),
       },
     })
@@ -417,7 +441,6 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="队伍名称"><Input value={form.team} onChange={setF('team')} /></Field>
             <Field label="院校" required><Input value={form.org} onChange={setF('org')} /></Field>
-            <Field label="学院" required><Input value={form.college} onChange={setF('college')} /></Field>
             <Field label="所在赛区"><Input value={form.region} onChange={setF('region')} /></Field>
             <Field label="电子邮箱"><Input type="email" value={form.email} onChange={setF('email')} /></Field>
           </div>
@@ -434,6 +457,7 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Field label="姓名"><Input value={m.name} onChange={setM(i, 'name')} /></Field>
                     <Field label="手机号"><Input value={m.phone} onChange={setM(i, 'phone')} inputMode="numeric" /></Field>
+                    <Field label="学院"><Input value={m.college} onChange={setM(i, 'college')} /></Field>
                     <Field label="班级"><Input value={m.cls} onChange={setM(i, 'cls')} /></Field>
                     <Field label="学号"><Input value={m.sid} onChange={setM(i, 'sid')} /></Field>
                   </div>
@@ -442,9 +466,16 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
             </div>
           </div>
 
-          <Field label="指导教师" hint="多位用「、」分隔，最多 2 位">
-            <Input value={form.advisors} onChange={setF('advisors')} />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="指导教师 01" required><Input value={form.adv1} onChange={setF('adv1')} /></Field>
+            <Field label="指导教师 01 手机号" required>
+              <Input value={form.adv1Phone} onChange={setF('adv1Phone')} inputMode="numeric" />
+            </Field>
+            <Field label="指导教师 02"><Input value={form.adv2} onChange={setF('adv2')} /></Field>
+            <Field label="指导教师 02 手机号">
+              <Input value={form.adv2Phone} onChange={setF('adv2Phone')} inputMode="numeric" />
+            </Field>
+          </div>
           <Field label="报名备注">
             <Textarea value={form.extra} onChange={setF('extra')} rows={3} />
           </Field>
@@ -478,6 +509,8 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
                   <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
                     <dt className="text-ink-400">手机号</dt>
                     <dd className="tabular-nums text-ink-600">{team.phones[i] || '—'}</dd>
+                    <dt className="text-ink-400">学院</dt>
+                    <dd className="text-ink-600">{team.colleges[i] || '—'}</dd>
                     <dt className="text-ink-400">班级</dt>
                     <dd className="text-ink-600">{team.classes[i] || '—'}</dd>
                     <dt className="text-ink-400">学号</dt>
@@ -492,8 +525,13 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
             <div>
               <p className="mb-2 text-[12px] font-medium text-ink-500">指导教师</p>
               <div className="flex flex-wrap gap-2">
-                {team.advisors.map((a) => (
-                  <span key={a} className="rounded-lg border border-ink-900/8 bg-white px-2.5 py-1.5 text-[12.5px] text-ink-800">{a}</span>
+                {team.advisors.map((a, i) => (
+                  <span key={`${a}-${i}`} className="rounded-lg border border-ink-900/8 bg-white px-2.5 py-1.5 text-[12.5px] text-ink-800">
+                    <span className="font-medium">{a}</span>
+                    {team.advisorPhones[i] && (
+                      <span className="ml-1.5 tabular-nums text-ink-500">{team.advisorPhones[i]}</span>
+                    )}
+                  </span>
                 ))}
               </div>
             </div>

@@ -12,6 +12,7 @@
  *     是 http，开了 Secure 浏览器不会回传，登录就废了。
  * ============================================================ */
 import crypto from 'node:crypto'
+import ExcelJS from 'exceljs'
 import { FILES, readJson, writeJsonAtomic, readJsonl, writeJsonlAtomic } from './data.mjs'
 import { loadWindow, getOverview, getDaily, getRegions, getPages, getSources, getBots, getDevices } from './stats.mjs'
 import { seoAudit } from './lib/seoAudit.mjs'
@@ -235,15 +236,18 @@ function csvCell(v) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-/* 从竞赛报名 note 中取出「成员:张三、李四」的姓名列表 */
-function noteMembers(note) {
+/* 从竞赛报名 note（「键:值 | 键:值」）中取指定键的值 */
+function noteValue(note, key) {
   for (const part of String(note || '').split(' | ')) {
     const at = part.indexOf(':')
-    if (at > 0 && part.slice(0, at).trim() === '成员') {
-      return part.slice(at + 1).split('、').map((s) => s.trim()).filter(Boolean)
-    }
+    if (at > 0 && part.slice(0, at).trim() === key) return part.slice(at + 1).trim()
   }
-  return []
+  return ''
+}
+
+/* 从竞赛报名 note 中取出「成员:张三、李四」的姓名列表 */
+function noteMembers(note) {
+  return noteValue(note, '成员').split('、').map((s) => s.trim()).filter(Boolean)
 }
 
 /* 队员手机号（队长之外），按 phones 与成员姓名平行对齐，导出成「姓名 手机号」串 */
@@ -261,6 +265,112 @@ function memberPhonesCell(row) {
     })
     .filter(Boolean)
     .join('、')
+}
+
+/* 队员学院（队长之外），按 colleges 与姓名平行对齐，导出成「姓名 学院」串 */
+function memberCollegesCell(row) {
+  const colleges = Array.isArray(row.colleges) ? row.colleges : []
+  if (colleges.length < 2) return ''
+  const names = noteMembers(row.note)
+  return colleges
+    .slice(1)
+    .map((c, i) => {
+      const college = str(c, 60)
+      if (!college) return ''
+      const name = names[i + 1]
+      return name ? `${name} ${college}` : college
+    })
+    .filter(Boolean)
+    .join('、')
+}
+
+/* ---------- Excel 导出：按队伍展开成员行，队伍级字段纵向合并 ---------- */
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const CELL_BORDER = {
+  top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' },
+}
+
+function teamMembers(row) {
+  const names = noteMembers(row.note)
+  const phones = Array.isArray(row.phones) && row.phones.length ? row.phones : [row.phone]
+  const colleges = Array.isArray(row.colleges) ? row.colleges : []
+  const classes = Array.isArray(row.classes) ? row.classes : []
+  const sids = Array.isArray(row.sids) ? row.sids : []
+  const count = Math.max(names.length, phones.length, 1)
+  return Array.from({ length: count }, (_, i) => ({
+    name: names[i] || (i === 0 ? str(row.name, 40) : ''),
+    phone: str(phones[i], 20),
+    college: str(colleges[i], 60),
+    cls: str(classes[i], 40),
+    sid: str(sids[i], 30),
+  }))
+}
+
+function teamAdvisors(row) {
+  const names = Array.isArray(row.advisors) && row.advisors.length
+    ? row.advisors
+    : noteValue(row.note, '指导').split('、').map((s) => s.trim()).filter(Boolean)
+  const phones = Array.isArray(row.advisorPhones) ? row.advisorPhones : []
+  return names.slice(0, 2).map((name, i) => ({ name: str(name, 40), phone: str(phones[i], 20) }))
+}
+
+async function buildTeamsXlsx(rows) {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('竞赛报名')
+  ws.columns = [
+    { width: 16 }, { width: 16 }, { width: 20 }, { width: 18 },
+    { width: 10 }, { width: 16 }, { width: 15 },
+    { width: 12 }, { width: 16 }, { width: 12 }, { width: 16 },
+  ]
+  const header = ws.addRow([
+    '学校', '学院名称', '班级名称', '队伍名称', '姓名', '学号', '手机号',
+    '指导老师1', '指导老师1手机号', '指导老师2', '指导老师2手机号',
+  ])
+  header.font = { bold: true }
+  header.alignment = { vertical: 'middle', horizontal: 'center' }
+  header.eachCell((cell) => {
+    cell.border = CELL_BORDER
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } }
+  })
+  ws.views = [{ state: 'frozen', ySplit: 1 }]
+
+  for (const row of rows) {
+    const members = teamMembers(row)
+    const advisors = teamAdvisors(row)
+    const school = str(row.org, 60)
+    const college = str(row.college, 60) || noteValue(row.note, '学院')
+    const team = noteValue(row.note, '队伍')
+    const start = ws.rowCount + 1
+    members.forEach((m, i) => {
+      const first = i === 0
+      const line = ws.addRow([
+        first ? school : '',
+        first ? college : '',
+        m.cls,
+        first ? team : '',
+        m.name,
+        m.sid,
+        m.phone,
+        first ? advisors[0]?.name || '' : '',
+        first ? advisors[0]?.phone || '' : '',
+        first ? advisors[1]?.name || '' : '',
+        first ? advisors[1]?.phone || '' : '',
+      ])
+      line.eachCell((cell) => {
+        cell.border = CELL_BORDER
+        cell.alignment = { vertical: 'middle', wrapText: true }
+      })
+    })
+    const end = ws.rowCount
+    if (end > start) {
+      /* 学校 / 学院 / 队伍 / 指导教师信息按队伍纵向合并，首行即队长行 */
+      for (const col of ['A', 'B', 'D', 'H', 'I', 'J', 'K']) {
+        ws.mergeCells(`${col}${start}:${col}${end}`)
+        ws.getCell(`${col}${start}`).alignment = { vertical: 'middle', wrapText: true }
+      }
+    }
+  }
+  return wb.xlsx.writeBuffer()
 }
 
 /* 线索查询：读全表→按行号标 id→按 q/status/product/source 过滤→新到旧。
@@ -287,33 +397,50 @@ function applyTeamEdit(row, t) {
   if (!isPlainObj(t)) return '报名信息格式不正确'
   const teamName = str(t.team, 60)
   const org = str(t.org, 60)
-  const college = str(t.college, 60)
   const region = str(t.region, 40)
   const email = str(t.email, 120)
   const extra = str(t.extra, 500)
-  const advisors = (Array.isArray(t.advisors) ? t.advisors : []).map((v) => str(v, 40)).filter(Boolean).slice(0, 2)
+  const advisorPhones = Array.isArray(t.advisorPhones) ? t.advisorPhones : []
+  const advisors = (Array.isArray(t.advisors) ? t.advisors : [])
+    .map((name, i) => ({ name: str(name, 40), phone: str(advisorPhones[i], 20) }))
+    .filter((a) => a.name)
+    .slice(0, 2)
   const members = (Array.isArray(t.members) ? t.members : [])
-    .map((m) => ({ name: str(m?.name, 40), phone: str(m?.phone, 20), cls: str(m?.cls, 40), sid: str(m?.sid, 30) }))
+    .map((m) => ({
+      name: str(m?.name, 40),
+      phone: str(m?.phone, 20),
+      college: str(m?.college, 60),
+      cls: str(m?.cls, 40),
+      sid: str(m?.sid, 30),
+    }))
     .filter((m) => m.name)
     .slice(0, 4)
   if (!members.length) return '至少保留 1 名参赛成员'
   if (!org) return '请填写院校名称'
-  if (!college) return '请填写学院名称'
+  if (!advisors.length) return '请填写指导教师 01'
+  if (!/^1\d{10}$/.test(advisors[0].phone)) return '请输入正确的指导教师 01 手机号'
+  if (advisors[1]?.phone && !/^1\d{10}$/.test(advisors[1].phone)) return '请输入正确的指导教师 02 手机号'
+  /* 队伍归属学院按队长所在学院计 */
+  const college = members[0]?.college || str(t.college, 60)
   for (let i = 0; i < members.length; i++) {
     if (!members[i].phone) return i === 0 ? '请填写队长手机号' : `请填写第 ${i + 1} 名成员手机号`
     if (!/^1\d{10}$/.test(members[i].phone)) return `第 ${i + 1} 名成员手机号格式不正确`
+    if (!members[i].college) return i === 0 ? '请填写队长学院' : `请填写第 ${i + 1} 名成员学院`
   }
   const parts = []
   if (teamName) parts.push(`队伍:${teamName}`)
   if (college) parts.push(`学院:${college}`)
   parts.push(`成员:${members.map((m) => m.name).join('、')}`)
-  if (advisors.length) parts.push(`指导:${advisors.join('、')}`)
+  if (advisors.length) parts.push(`指导:${advisors.map((a) => a.name).join('、')}`)
   if (email) parts.push(`邮箱:${email}`)
   if (extra) parts.push(`备注:${extra}`)
   row.name = members[0].name
   row.phone = members[0].phone
   row.org = org
   row.college = college
+  row.colleges = members.map((m) => m.college)
+  row.advisors = advisors.map((a) => a.name)
+  row.advisorPhones = advisors.map((a) => a.phone)
   row.region = region
   row.note = parts.join(' | ').slice(0, 500)
   row.phones = members.map((m) => m.phone)
@@ -407,10 +534,10 @@ export async function handleAdmin(req, res, url, deps) {
     if (!hasPerm(user, 'leads.read')) return json(res, 403, { error: 'forbidden' })
     /* 遵循当前筛选：与列表同一套 queryLeads，避免「筛完导出」与实际不一致 */
     const rows = queryLeads((req.url || '').split('?')[1] || '')
-    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '学院', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
+    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '学院', '队员学院', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
     const AWARD_LABEL = { first: '一等奖', second: '二等奖', third: '三等奖', excellent: '优秀奖' }
     const body = rows
-      .map((r) => [r.ts, r.name, r.phone, memberPhonesCell(r), r.org, r.college || '', r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))
+      .map((r) => [r.ts, r.name, r.phone, memberPhonesCell(r), r.org, r.college || '', memberCollegesCell(r), r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))
       .join('\r\n')
     res.writeHead(200, {
       'content-type': 'text/csv; charset=utf-8',
@@ -418,6 +545,17 @@ export async function handleAdmin(req, res, url, deps) {
       'cache-control': 'no-store',
     })
     return res.end('\ufeff' + head.join(',') + '\r\n' + body) // BOM 让 Excel 正确认 UTF-8
+  }
+  if (sub === '/leads.xlsx' && method === 'GET') {
+    if (!hasPerm(user, 'leads.read')) return json(res, 403, { error: 'forbidden' })
+    const rows = queryLeads((req.url || '').split('?')[1] || '')
+    const buf = await buildTeamsXlsx(rows)
+    res.writeHead(200, {
+      'content-type': XLSX_MIME,
+      'content-disposition': `attachment; filename="leads-${Date.now()}.xlsx"`,
+      'cache-control': 'no-store',
+    })
+    return res.end(Buffer.from(buf))
   }
   let m
   if ((m = sub.match(/^\/leads\/(\d+)$/)) && method === 'PATCH') {

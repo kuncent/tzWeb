@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom'
  * ------------------------------------------------------------
  * 提交链路：前端校验（学校 / 队长 / 手机号 / 4 名成员）→ POST /api/ai/lead，
  * 服务端持久化到 leads.jsonl（后台「线索」可见）。
- * 服务端只收 name / phone / org / college / region / role / product / note，
+ * 服务端只收 name / phone / org / colleges / region / role / product / note，
  * 队伍名、学院、成员、指导教师、邮箱按约定压进 note（≤480 字）。
  * 表单按「学校 → 队长 → 成员 → 指导教师 → 备注」分区，输入框 14px / 高 44px，
  * 不用三列小格子，避免上一次那种拥挤感。
@@ -27,7 +27,10 @@ const labelCls = 'mb-1.5 block text-[12.5px] font-semibold text-[#3c4f68]'
 
 const EMPTY = {
   school: '',
-  college: '',
+  col1: '',
+  col2: '',
+  col3: '',
+  col4: '',
   region: '',
   team: '',
   captain: '',
@@ -48,7 +51,9 @@ const EMPTY = {
   m3: '',
   m4: '',
   a1: '',
+  a1Phone: '',
   a2: '',
+  a2Phone: '',
   extra: '',
 }
 
@@ -115,8 +120,15 @@ export default function CompetitionSignup() {
     if (busy || !opened) return
     const err = {}
     if (!form.school.trim()) err.school = '请填写学校全称'
-    if (!form.college.trim()) err.college = '请填写学院名称'
     if (!form.captain.trim()) err.captain = '请填写队长姓名'
+    if (!form.a1.trim()) err.a1 = '请填写指导教师 01'
+    if (!/^1\d{10}$/.test(form.a1Phone.trim())) err.a1Phone = '请输入正确的 11 位手机号'
+    if (form.a2Phone.trim() && !/^1\d{10}$/.test(form.a2Phone.trim())) err.a2Phone = '请输入正确的 11 位手机号'
+    // 每位成员都要填所在学院
+    const colleges = [form.col1, form.col2, form.col3, form.col4]
+    colleges.forEach((c, i) => {
+      if (!(c || '').trim()) err[`col${i + 1}`] = '请填写学院'
+    })
     // 4 名成员（含队长）每人都要填手机号，且队内不能重复
     const phones = [
       ['phone', form.phone],
@@ -173,7 +185,7 @@ export default function CompetitionSignup() {
     const advisors = [form.a1.trim(), form.a2.trim()].filter(Boolean)
     const parts = []
     if (form.team.trim()) parts.push(`队伍:${form.team.trim()}`)
-    if (form.college.trim()) parts.push(`学院:${form.college.trim()}`)
+    if (form.col1.trim()) parts.push(`学院:${form.col1.trim()}`)
     parts.push(`成员:${members.join('、')}`)
     if (advisors.length) parts.push(`指导:${advisors.join('、')}`)
     if (form.email.trim()) parts.push(`邮箱:${form.email.trim()}`)
@@ -193,8 +205,10 @@ export default function CompetitionSignup() {
           phone4: form.phone4.trim(),
           classes: [form.cls1, form.cls2, form.cls3, form.cls4].map((v) => v.trim()),
           sids: [form.sid1, form.sid2, form.sid3, form.sid4].map((v) => v.trim()),
+          advisors: [form.a1.trim(), form.a2.trim()].filter(Boolean),
+          advisorPhones: [form.a1Phone.trim(), form.a2Phone.trim()],
           org: form.school.trim(),
-          college: form.college.trim(),
+          colleges: [form.col1, form.col2, form.col3, form.col4].map((v) => v.trim()),
           region: form.region.trim(),
           role: '队长',
           product: '2026 数智财经大赛',
@@ -280,25 +294,11 @@ export default function CompetitionSignup() {
         </label>
 
         <label className="block">
-          <span className={labelCls}>
-            学院名称 <span className="text-[#9a7220]">*</span>
-          </span>
-          <input
-            value={form.college}
-            onChange={set('college')}
-            placeholder="填写队长所在学院"
-            className={inputCls}
-            aria-invalid={!!errors.college}
-          />
-          {errors.college && <span className="mt-1.5 block text-[12px] text-red-500">{errors.college}</span>}
-        </label>
-
-        <label className="block">
           <span className={labelCls}>所在赛区 / 省份</span>
           <input value={form.region} onChange={set('region')} placeholder="例如：广东" className={inputCls} />
         </label>
 
-        <label className="block sm:col-span-2">
+        <label className="block">
           <span className={labelCls}>队伍名称</span>
           <input value={form.team} onChange={set('team')} placeholder="例如：数智先锋队" className={inputCls} />
         </label>
@@ -338,6 +338,20 @@ export default function CompetitionSignup() {
 
           <label className="block">
             <span className={labelCls}>
+              学院 <span className="text-[#9a7220]">*</span>
+            </span>
+            <input
+              value={form.col1}
+              onChange={set('col1')}
+              placeholder="填写所在学院"
+              className={inputCls}
+              aria-invalid={!!errors.col1}
+            />
+            {errors.col1 && <span className="mt-1.5 block text-[12px] text-red-500">{errors.col1}</span>}
+          </label>
+
+          <label className="block">
+            <span className={labelCls}>
               班级 <span className="text-[#9a7220]">*</span>
             </span>
             <input
@@ -364,7 +378,7 @@ export default function CompetitionSignup() {
             {errors.sid1 && <span className="mt-1.5 block text-[12px] text-red-500">{errors.sid1}</span>}
           </label>
 
-          <label className="block sm:col-span-2">
+          <label className="block">
             <span className={labelCls}>电子邮箱</span>
             <input
               value={form.email}
@@ -377,13 +391,13 @@ export default function CompetitionSignup() {
         </div>
       </Fieldset>
 
-      <Fieldset num="03" title="团队成员" hint="含队长共 4 名 · 每人需填手机号、班级与学号">
+      <Fieldset num="03" title="团队成员" hint="含队长共 4 名 · 每人需填手机号、学院、班级与学号">
         <div className="flex flex-col gap-4">
           {[
-            ['m2', 'phone2', 'cls2', 'sid2', '成员 02'],
-            ['m3', 'phone3', 'cls3', 'sid3', '成员 03'],
-            ['m4', 'phone4', 'cls4', 'sid4', '成员 04'],
-          ].map(([nk, pk, ck, sk, label]) => (
+            ['m2', 'phone2', 'col2', 'cls2', 'sid2', '成员 02'],
+            ['m3', 'phone3', 'col3', 'cls3', 'sid3', '成员 03'],
+            ['m4', 'phone4', 'col4', 'cls4', 'sid4', '成员 04'],
+          ].map(([nk, pk, clk, ck, sk, label]) => (
             <div key={nk} className="rounded-[13px] border border-[#e6edf6] bg-[#fafcff] p-4">
               <p className="mb-3.5 flex items-center gap-2 text-[12.5px] font-bold text-[#3c4f68]">
                 <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-[#eef6ff] font-mono text-[10px] font-extrabold text-[#1f5f9e]">
@@ -420,6 +434,19 @@ export default function CompetitionSignup() {
                 </label>
                 <label className="block">
                   <span className={labelCls}>
+                    学院 <span className="text-[#9a7220]">*</span>
+                  </span>
+                  <input
+                    value={form[clk]}
+                    onChange={set(clk)}
+                    placeholder="填写所在学院"
+                    className={inputCls}
+                    aria-invalid={!!errors[clk]}
+                  />
+                  {errors[clk] && <span className="mt-1.5 block text-[12px] text-red-500">{errors[clk]}</span>}
+                </label>
+                <label className="block">
+                  <span className={labelCls}>
                     班级 <span className="text-[#9a7220]">*</span>
                   </span>
                   <input
@@ -451,15 +478,50 @@ export default function CompetitionSignup() {
         {errors.members && <span className="mt-2 block text-[12px] text-red-500">{errors.members}</span>}
       </Fieldset>
 
-      <Fieldset num="04" title="指导教师" hint="1–2 名 · 可选">
+      <Fieldset num="04" title="指导教师" hint="1–2 名 · 01 必填，02 选填">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1.5 block text-[12px] text-ink-500">指导教师 01</span>
-            <input value={form.a1} onChange={set('a1')} placeholder="姓名" className={inputCls} />
+            <span className="mb-1.5 block text-[12px] text-ink-500">
+              指导教师 01 <span className="text-[#9a7220]">*</span>
+            </span>
+            <input
+              value={form.a1}
+              onChange={set('a1')}
+              placeholder="姓名"
+              className={inputCls}
+              aria-invalid={!!errors.a1}
+            />
+            {errors.a1 && <span className="mt-1.5 block text-[12px] text-red-500">{errors.a1}</span>}
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[12px] text-ink-500">
+              手机号 01 <span className="text-[#9a7220]">*</span>
+            </span>
+            <input
+              value={form.a1Phone}
+              onChange={set('a1Phone')}
+              inputMode="tel"
+              placeholder="11 位手机号"
+              className={inputCls}
+              aria-invalid={!!errors.a1Phone}
+            />
+            {errors.a1Phone && <span className="mt-1.5 block text-[12px] text-red-500">{errors.a1Phone}</span>}
           </label>
           <label className="block">
             <span className="mb-1.5 block text-[12px] text-ink-500">指导教师 02</span>
             <input value={form.a2} onChange={set('a2')} placeholder="可不填" className={inputCls} />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[12px] text-ink-500">手机号 02</span>
+            <input
+              value={form.a2Phone}
+              onChange={set('a2Phone')}
+              inputMode="tel"
+              placeholder="可不填"
+              className={inputCls}
+              aria-invalid={!!errors.a2Phone}
+            />
+            {errors.a2Phone && <span className="mt-1.5 block text-[12px] text-red-500">{errors.a2Phone}</span>}
           </label>
         </div>
       </Fieldset>

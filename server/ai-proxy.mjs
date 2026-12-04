@@ -225,6 +225,13 @@ function extractJson(s) {
 }
 
 const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max)
+/* 竞赛报名的学院：优先取结构化字段，老数据回落到 note 的「学院:…」 */
+function competitionCollege(r) {
+  const direct = str(r?.college, 60)
+  if (direct) return direct
+  const m = String(r?.note || '').match(/(?:^| \| )学院:([^|]+)/)
+  return m ? m[1].trim().slice(0, 60) : ''
+}
 function normalizeLesson(raw, topic) {
   const scenes = Array.isArray(raw.scenes) ? raw.scenes : []
   const out = {
@@ -523,7 +530,7 @@ export async function aiProxy(req, res, next) {
       /* 竞赛报名额外规则（source 以 competition 开头）：
          · 4 名成员各填 11 位手机号 + 班级 + 学号，队内手机号 / 学号去重（前端先挡，服务端兜底）；
          · 每位选手限报一支队伍：手机号全局唯一，学号按「学校 + 学号」唯一；
-         · 每所学校最多报名 4 支队伍：按 org 精确匹配计数。 */
+         · 同一学校同一学院最多报名 4 支队伍：按 org + college 精确匹配计数。 */
       const isComp = String(body.source || '').startsWith('competition')
       let compFields = null
       if (isComp) {
@@ -531,10 +538,12 @@ export async function aiProxy(req, res, next) {
         const phone3 = str(body.phone3, 20)
         const phone4 = str(body.phone4, 20)
         const phones = [phone, phone2, phone3, phone4]
+        const college = str(body.college, 60)
         const classes = (Array.isArray(body.classes) ? body.classes : []).slice(0, 4).map((v) => str(v, 40))
         const sids = (Array.isArray(body.sids) ? body.sids : []).slice(0, 4).map((v) => str(v, 30))
         const keyAt = (i) => (i === 0 ? 'phone' : `phone${i + 1}`)
         const compErr = {}
+        if (!college) compErr.college = '请填写学院名称'
         for (let i = 0; i < 4; i++) {
           if (!/^1\d{10}$/.test(phones[i])) compErr[keyAt(i)] = '请输入正确的 11 位手机号'
           if (!classes[i]) compErr[`cls${i + 1}`] = '请填写班级'
@@ -585,16 +594,18 @@ export async function aiProxy(req, res, next) {
               compErr[`sid${i + 1}`] = '该学号已报名其他队伍，每位选手限报一支队伍'
             }
           }
-          // 每校最多 4 支队伍
-          if (orgNorm) {
-            const schoolCount = existing.filter((r) => (r.org || '').trim() === orgNorm).length
-            if (schoolCount >= 4) {
-              compErr.school = `该校已报名 ${schoolCount} 支队伍，每所学校最多 4 支`
+          // 同一学校同一学院最多 4 支队伍
+          if (orgNorm && college) {
+            const collegeCount = existing.filter(
+              (r) => (r.org || '').trim() === orgNorm && competitionCollege(r) === college,
+            ).length
+            if (collegeCount >= 4) {
+              compErr.college = `该学院已报名 ${collegeCount} 支队伍，同一学校同一学院最多 4 支`
             }
           }
         }
         if (Object.keys(compErr).length) return json(res, 422, { error: 'invalid', fields: compErr })
-        compFields = { phones, classes, sids }
+        compFields = { phones, classes, sids, college }
       }
 
       const record = {
@@ -605,6 +616,7 @@ export async function aiProxy(req, res, next) {
         name, phone, org, region, role, product, note,
       }
       if (compFields) {
+        record.college = compFields.college
         record.phones = compFields.phones
         record.classes = compFields.classes
         record.sids = compFields.sids

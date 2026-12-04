@@ -7,8 +7,8 @@ import { useNavigate } from 'react-router-dom'
  * ------------------------------------------------------------
  * 提交链路：前端校验（学校 / 队长 / 手机号 / 4 名成员）→ POST /api/ai/lead，
  * 服务端持久化到 leads.jsonl（后台「线索」可见）。
- * 服务端只收 name / phone / org / region / role / product / note，
- * 队伍名、成员、指导教师、邮箱按约定压进 note（≤480 字）。
+ * 服务端只收 name / phone / org / college / region / role / product / note，
+ * 队伍名、学院、成员、指导教师、邮箱按约定压进 note（≤480 字）。
  * 表单按「学校 → 队长 → 成员 → 指导教师 → 备注」分区，输入框 14px / 高 44px，
  * 不用三列小格子，避免上一次那种拥挤感。
  * ============================================================ */
@@ -27,6 +27,7 @@ const labelCls = 'mb-1.5 block text-[12.5px] font-semibold text-[#3c4f68]'
 
 const EMPTY = {
   school: '',
+  college: '',
   region: '',
   team: '',
   captain: '',
@@ -114,6 +115,7 @@ export default function CompetitionSignup() {
     if (busy || !opened) return
     const err = {}
     if (!form.school.trim()) err.school = '请填写学校全称'
+    if (!form.college.trim()) err.college = '请填写学院名称'
     if (!form.captain.trim()) err.captain = '请填写队长姓名'
     // 4 名成员（含队长）每人都要填手机号，且队内不能重复
     const phones = [
@@ -171,6 +173,7 @@ export default function CompetitionSignup() {
     const advisors = [form.a1.trim(), form.a2.trim()].filter(Boolean)
     const parts = []
     if (form.team.trim()) parts.push(`队伍:${form.team.trim()}`)
+    if (form.college.trim()) parts.push(`学院:${form.college.trim()}`)
     parts.push(`成员:${members.join('、')}`)
     if (advisors.length) parts.push(`指导:${advisors.join('、')}`)
     if (form.email.trim()) parts.push(`邮箱:${form.email.trim()}`)
@@ -191,6 +194,7 @@ export default function CompetitionSignup() {
           classes: [form.cls1, form.cls2, form.cls3, form.cls4].map((v) => v.trim()),
           sids: [form.sid1, form.sid2, form.sid3, form.sid4].map((v) => v.trim()),
           org: form.school.trim(),
+          college: form.college.trim(),
           region: form.region.trim(),
           role: '队长',
           product: '2026 数智财经大赛',
@@ -276,11 +280,25 @@ export default function CompetitionSignup() {
         </label>
 
         <label className="block">
+          <span className={labelCls}>
+            学院名称 <span className="text-[#9a7220]">*</span>
+          </span>
+          <input
+            value={form.college}
+            onChange={set('college')}
+            placeholder="填写队长所在学院"
+            className={inputCls}
+            aria-invalid={!!errors.college}
+          />
+          {errors.college && <span className="mt-1.5 block text-[12px] text-red-500">{errors.college}</span>}
+        </label>
+
+        <label className="block">
           <span className={labelCls}>所在赛区 / 省份</span>
           <input value={form.region} onChange={set('region')} placeholder="例如：广东" className={inputCls} />
         </label>
 
-        <label className="block">
+        <label className="block sm:col-span-2">
           <span className={labelCls}>队伍名称</span>
           <input value={form.team} onChange={set('team')} placeholder="例如：数智先锋队" className={inputCls} />
         </label>

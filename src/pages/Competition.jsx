@@ -528,7 +528,7 @@ export default function Competition() {
                 2026 大赛<em className="not-italic text-[#f0cf92]">报名进行中</em>
               </h2>
               <p className="relative mx-auto mt-3 max-w-[620px] text-[13.5px] leading-[1.9] text-white/60">
-                报名时间 2026.12.01 — 12.18 · 每校最多 4 支队伍 · 每位选手限报一支队伍
+                报名时间 2026.12.01 — 12.18 · 同校同学院最多 4 支队伍 · 每位选手限报一支队伍
               </p>
               <Link
                 to="/competition/signup"

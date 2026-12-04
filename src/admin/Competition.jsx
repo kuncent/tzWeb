@@ -47,13 +47,14 @@ const fmtTime = (iso) => {
 
 /* note 是「键:值 | 键:值」的扁平串，按分隔符拆回队伍字段 */
 function parseNote(note = '') {
-  const out = { team: '', members: [], advisors: [], email: '', extra: '' }
+  const out = { team: '', college: '', members: [], advisors: [], email: '', extra: '' }
   for (const part of String(note).split(' | ')) {
     const at = part.indexOf(':')
     if (at < 0) continue
     const k = part.slice(0, at).trim()
     const v = part.slice(at + 1).trim()
     if (k === '队伍') out.team = v
+    else if (k === '学院') out.college = v
     else if (k === '成员') out.members = v.split('、').map((s) => s.trim()).filter(Boolean)
     else if (k === '指导') out.advisors = v.split('、').map((s) => s.trim()).filter(Boolean)
     else if (k === '邮箱') out.email = v
@@ -103,6 +104,7 @@ export default function Competition() {
         return {
           ...r,
           team: p.team,
+          college: r.college || p.college,
           members,
           advisors: p.advisors,
           email: p.email,
@@ -261,7 +263,9 @@ export default function Competition() {
                       </td>
                       <td className="max-w-[220px] px-4 py-3">
                         <div className="truncate text-ink-700">{t.org || '—'}</div>
-                        <div className="text-[12px] text-ink-400">{t.region || '—'}</div>
+                        <div className="truncate text-[12px] text-ink-400">
+                          {[t.college, t.region].filter(Boolean).join(' · ') || '—'}
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-ink-900">{t.name || '—'}</div>
@@ -319,6 +323,7 @@ function teamToForm(team) {
   return {
     team: team.team || '',
     org: team.org || '',
+    college: team.college || '',
     region: team.region || '',
     email: team.email || '',
     extra: team.extra || '',
@@ -372,6 +377,7 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
       team: {
         team: form.team,
         org: form.org,
+        college: form.college,
         region: form.region,
         email: form.email,
         extra: form.extra,
@@ -395,6 +401,7 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
   const rows = [
     ['队伍名称', team.team || '未命名队伍'],
     ['院校', team.org],
+    ['学院', team.college],
     ['所在赛区', team.region],
     ['队长', team.name],
     ['手机号', team.phone],
@@ -410,6 +417,7 @@ function TeamDetail({ team, canEdit, canDelete, onSave, onDelete }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="队伍名称"><Input value={form.team} onChange={setF('team')} /></Field>
             <Field label="院校" required><Input value={form.org} onChange={setF('org')} /></Field>
+            <Field label="学院" required><Input value={form.college} onChange={setF('college')} /></Field>
             <Field label="所在赛区"><Input value={form.region} onChange={setF('region')} /></Field>
             <Field label="电子邮箱"><Input type="email" value={form.email} onChange={setF('email')} /></Field>
           </div>

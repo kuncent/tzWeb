@@ -287,6 +287,7 @@ function applyTeamEdit(row, t) {
   if (!isPlainObj(t)) return '报名信息格式不正确'
   const teamName = str(t.team, 60)
   const org = str(t.org, 60)
+  const college = str(t.college, 60)
   const region = str(t.region, 40)
   const email = str(t.email, 120)
   const extra = str(t.extra, 500)
@@ -297,12 +298,14 @@ function applyTeamEdit(row, t) {
     .slice(0, 4)
   if (!members.length) return '至少保留 1 名参赛成员'
   if (!org) return '请填写院校名称'
+  if (!college) return '请填写学院名称'
   for (let i = 0; i < members.length; i++) {
     if (!members[i].phone) return i === 0 ? '请填写队长手机号' : `请填写第 ${i + 1} 名成员手机号`
     if (!/^1\d{10}$/.test(members[i].phone)) return `第 ${i + 1} 名成员手机号格式不正确`
   }
   const parts = []
   if (teamName) parts.push(`队伍:${teamName}`)
+  if (college) parts.push(`学院:${college}`)
   parts.push(`成员:${members.map((m) => m.name).join('、')}`)
   if (advisors.length) parts.push(`指导:${advisors.join('、')}`)
   if (email) parts.push(`邮箱:${email}`)
@@ -310,6 +313,7 @@ function applyTeamEdit(row, t) {
   row.name = members[0].name
   row.phone = members[0].phone
   row.org = org
+  row.college = college
   row.region = region
   row.note = parts.join(' | ').slice(0, 500)
   row.phones = members.map((m) => m.phone)
@@ -403,10 +407,10 @@ export async function handleAdmin(req, res, url, deps) {
     if (!hasPerm(user, 'leads.read')) return json(res, 403, { error: 'forbidden' })
     /* 遵循当前筛选：与列表同一套 queryLeads，避免「筛完导出」与实际不一致 */
     const rows = queryLeads((req.url || '').split('?')[1] || '')
-    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
+    const head = ['提交时间', '姓名', '手机号', '队员手机号', '单位', '学院', '所在地区', '职位', '意向方向', '来源', '状态', '奖项', '备注', 'IP']
     const AWARD_LABEL = { first: '一等奖', second: '二等奖', third: '三等奖', excellent: '优秀奖' }
     const body = rows
-      .map((r) => [r.ts, r.name, r.phone, memberPhonesCell(r), r.org, r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))
+      .map((r) => [r.ts, r.name, r.phone, memberPhonesCell(r), r.org, r.college || '', r.region, r.role, r.product, r.source, r.status || 'new', AWARD_LABEL[r.award] || '', r.note, r.ip].map(csvCell).join(','))
       .join('\r\n')
     res.writeHead(200, {
       'content-type': 'text/csv; charset=utf-8',

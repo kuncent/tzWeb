@@ -345,7 +345,8 @@ async function buildTeamsXlsx(rows) {
       const first = i === 0
       const line = ws.addRow([
         first ? school : '',
-        first ? college : '',
+        /* 每位队员的学院可能不同，逐行填写；老数据仅有队伍级学院时回落到队长行 */
+        m.college || (first ? college : ''),
         m.cls,
         first ? team : '',
         m.name,
@@ -363,8 +364,8 @@ async function buildTeamsXlsx(rows) {
     })
     const end = ws.rowCount
     if (end > start) {
-      /* 学校 / 学院 / 队伍 / 指导教师信息按队伍纵向合并，首行即队长行 */
-      for (const col of ['A', 'B', 'D', 'H', 'I', 'J', 'K']) {
+      /* 学校 / 队伍 / 指导教师信息按队伍纵向合并；学院与班级逐人填写，不合并 */
+      for (const col of ['A', 'D', 'H', 'I', 'J', 'K']) {
         ws.mergeCells(`${col}${start}:${col}${end}`)
         ws.getCell(`${col}${start}`).alignment = { vertical: 'middle', wrapText: true }
       }

@@ -688,6 +688,11 @@ export async function aiProxy(req, res, next) {
               compErr[`sid${i + 1}`] = '该学号已报名其他队伍，每位选手限报一支队伍'
             }
           }
+          // 队伍名称不得重复：按 note 里的「队伍:」值精确匹配，空名不参与去重
+          const teamName = compNoteValue(note, '队伍')
+          if (teamName && existing.some((r) => compNoteValue(r.note, '队伍') === teamName)) {
+            compErr.team = '该队伍名称已被占用，请更换'
+          }
           // 同一学校同一学院最多 4 支队伍
           if (orgNorm && college) {
             const collegeCount = existing.filter(

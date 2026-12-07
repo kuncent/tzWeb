@@ -300,7 +300,14 @@ export default function CompetitionSignup() {
 
         <label className="block">
           <span className={labelCls}>队伍名称</span>
-          <input value={form.team} onChange={set('team')} placeholder="例如：数智先锋队" className={inputCls} />
+          <input
+            value={form.team}
+            onChange={set('team')}
+            placeholder="例如：数智先锋队"
+            className={inputCls}
+            aria-invalid={!!errors.team}
+          />
+          {errors.team && <span className="mt-1.5 block text-[12px] text-red-500">{errors.team}</span>}
         </label>
       </div>
       </Fieldset>

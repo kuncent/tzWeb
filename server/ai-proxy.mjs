@@ -634,6 +634,8 @@ export async function aiProxy(req, res, next) {
         const sids = (Array.isArray(body.sids) ? body.sids : []).slice(0, 4).map((v) => str(v, 30))
         const keyAt = (i) => (i === 0 ? 'phone' : `phone${i + 1}`)
         const compErr = {}
+        /* 队伍名称必填：报名表里它只压在 note 的「队伍:…」里 */
+        if (!compNoteValue(note, '队伍')) compErr.team = '请填写队伍名称'
         if (!advisors.length) compErr.a1 = '请填写指导教师 01'
         if (!/^1\d{10}$/.test(advisorPhones[0] || '')) compErr.a1Phone = '请输入正确的 11 位手机号'
         if (advisorPhones[1] && !/^1\d{10}$/.test(advisorPhones[1])) compErr.a2Phone = '请输入正确的 11 位手机号'

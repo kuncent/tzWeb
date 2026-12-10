@@ -120,6 +120,7 @@ export default function CompetitionSignup() {
     if (busy || !opened) return
     const err = {}
     if (!form.school.trim()) err.school = '请填写学校全称'
+    if (!form.team.trim()) err.team = '请填写队伍名称'
     if (!form.captain.trim()) err.captain = '请填写队长姓名'
     if (!form.a1.trim()) err.a1 = '请填写指导教师 01'
     if (!/^1\d{10}$/.test(form.a1Phone.trim())) err.a1Phone = '请输入正确的 11 位手机号'
@@ -299,7 +300,9 @@ export default function CompetitionSignup() {
         </label>
 
         <label className="block">
-          <span className={labelCls}>队伍名称</span>
+          <span className={labelCls}>
+            队伍名称<span className="text-[#9a7220]">*</span>
+          </span>
           <input
             value={form.team}
             onChange={set('team')}

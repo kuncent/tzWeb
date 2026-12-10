@@ -249,14 +249,22 @@ export default function Navbar() {
             ? `border-b shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl ${
                 onCompetition ? 'border-[#d9bd83]/20 bg-[#050b18]/90' : 'border-white/[0.07] bg-night/85'
               }`
-            : 'bg-transparent'
+            : light
+              ? 'border-b border-white/[0.07] bg-[linear-gradient(180deg,rgba(6,8,13,0.55),rgba(6,8,13,0))]'
+              : 'bg-transparent'
       }`}
     >
       {/* 左右两端对齐内容栅格：左 = logo + 紧接其后的一级导航组（成组左对齐、间距均匀），
           右 = 末端的主 CTA 与辅助入口；中间空白交给 ml-auto，不把导航推到右侧。
-          窄屏（<lg）导航与辅助入口整体收起，只留汉堡。 */}
-      <div className="container-x flex h-[64px] items-center gap-6 xl:gap-8">
-        <BrandLockup tone={light ? 'dark' : 'light'} domains className="shrink-0" />
+          窄屏（<lg）导航与辅助入口整体收起，只留汉堡。
+          高度：顶在首屏上时 76px（要「大气」就得先有呼吸感），滚过首屏收成 68px ——
+          固定定位，不推挤页面；transition 只给 height，避免牵连别的属性。 */}
+      <div
+        className={`container-x flex items-center gap-6 transition-[height] duration-500 xl:gap-8 ${
+          solid ? 'h-[64px] lg:h-[68px]' : 'h-[68px] lg:h-[76px]'
+        }`}
+      >
+        <BrandLockup tone={light ? 'dark' : 'light'} domains size="lg" className="shrink-0" />
 
         {/* 一级导航：紧跟 logo 左侧成组，不折行靠 shrink-0 + whitespace-nowrap，
             而不是 overflow-x-auto —— 滚动容器会把下拉面板一起裁掉
@@ -283,7 +291,7 @@ export default function Navbar() {
                     aria-haspopup={fl ? 'true' : undefined}
                     aria-expanded={fl ? openFly === item.to : undefined}
                     className={({ isActive }) =>
-                      `group/nav relative shrink-0 whitespace-nowrap rounded-full px-2 py-2 text-ui-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7FB8FF]/60 xl:px-4 xl:py-2.5 ${
+                      `group/nav relative shrink-0 whitespace-nowrap rounded-full px-2 py-2 text-ui-sm font-medium tracking-[0.02em] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7FB8FF]/60 xl:px-3 xl:py-2.5 xl:text-[13.5px] 2xl:px-5 2xl:text-[15px] ${
                         isActive
                           ? 'text-white'
                           : light
@@ -299,7 +307,7 @@ export default function Navbar() {
                             悬停时下划线做光标指示（见下方 !isActive 分支） */}
                         {!isActive && (
                           <span
-                            className="pointer-events-none absolute bottom-1.5 left-2 right-2 h-[2px] origin-left scale-x-0 rounded-full bg-current opacity-0 transition-[transform,opacity] duration-200 group-hover/nav:scale-x-100 group-hover/nav:opacity-70 group-focus-visible/nav:scale-x-100 group-focus-visible/nav:opacity-70 xl:bottom-2 xl:left-4 xl:right-4"
+                            className="pointer-events-none absolute bottom-1.5 left-2 right-2 h-[2px] origin-left scale-x-0 rounded-full bg-current opacity-0 transition-[transform,opacity] duration-200 group-hover/nav:scale-x-100 group-hover/nav:opacity-70 group-focus-visible/nav:scale-x-100 group-focus-visible/nav:opacity-70 xl:bottom-2 xl:left-3 xl:right-3 2xl:left-5 2xl:right-5"
                             aria-hidden
                           />
                         )}
@@ -354,7 +362,7 @@ export default function Navbar() {
                               白底不做发光、不做模糊；导航栏与首屏仍保持深色，只有这块面板转白。 */}
                           <div
                             ref={flyPanelRef}
-                            className="relative w-[600px] max-w-[calc(100vw-32px)] overflow-hidden rounded-lg border border-ink-900/[0.07] bg-white shadow-[0_16px_40px_-16px_rgba(15,23,42,0.22),0_2px_8px_-4px_rgba(15,23,42,0.10)]"
+                            className="relative w-[600px] max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-ink-900/[0.07] bg-white shadow-[0_16px_40px_-16px_rgba(15,23,42,0.22),0_2px_8px_-4px_rgba(15,23,42,0.10)]"
                           >
                             <span className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-[linear-gradient(90deg,rgba(22,119,255,0.85),rgba(22,119,255,0.28)_55%,rgba(22,119,255,0))]" aria-hidden />
 
@@ -512,7 +520,7 @@ export default function Navbar() {
             </button>
             <Link
               to={navCta.to}
-              className={`whitespace-nowrap rounded-full px-4 py-2 text-ui-sm font-medium transition-all xl:px-5 xl:py-2.5 ${
+              className={`whitespace-nowrap rounded-full px-4 py-2 text-ui-sm font-medium transition-all xl:px-5 xl:py-2.5 2xl:px-6 2xl:py-3 2xl:text-[15px] ${
                 light
                   ? 'bg-white text-ink-900 hover:shadow-glow'
                   : 'bg-ink-900 text-white hover:bg-ink-800 hover:shadow-lift'

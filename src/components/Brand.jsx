@@ -35,17 +35,20 @@ export function BrandMark({ size = 30, className = '' }) {
    domains=true 时副行改成「教育 ｜ 科技 ｜ 产业」三域，用于顶栏（页脚仍留英文全称）。 */
 const DOMAINS = ['教育', '科技', '产业']
 
-export function BrandLockup({ tone = 'light', className = '', domains = false }) {
+export function BrandLockup({ tone = 'light', className = '', domains = false, size = 'md' }) {
   const dark = tone === 'dark'
+  /* size='lg' 给顶栏用：整枚锁定放大一档（盘 30→34、主标 16.5→18），
+     顶栏站得住，页脚仍用默认尺寸 */
+  const lg = size === 'lg'
   return (
     <Link to="/" className={'group flex items-center gap-2.5 ' + className}>
-      <BrandMark className="shrink-0 drop-shadow-[0_2px_10px_rgba(22,119,255,0.38)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.07]" />
+      <BrandMark size={lg ? 34 : 30} className="shrink-0 drop-shadow-[0_2px_10px_rgba(22,119,255,0.38)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.07]" />
       <div className="leading-none">
-        <div className={'text-[16.5px] font-bold tracking-tight ' + (dark ? 'text-white' : 'text-ink-900')}>
+        <div className={(lg ? 'text-[18px] ' : 'text-[16.5px] ') + 'font-bold tracking-tight ' + (dark ? 'text-white' : 'text-ink-900')}>
           {brand.short}
         </div>
         {domains ? (
-          <div className={'mt-[5px] flex items-center gap-[5px] text-[9px] font-semibold tracking-[0.14em] ' + (dark ? 'text-brand-300' : 'text-brand')}>
+          <div className={(lg ? 'mt-[6px] text-[9.5px]' : 'mt-[5px] text-[9px]') + ' flex items-center gap-[5px] font-semibold tracking-[0.14em] ' + (dark ? 'text-brand-300' : 'text-brand')}>
             {DOMAINS.map((d, i) => (
               <Fragment key={d}>
                 {i > 0 && <span aria-hidden className="h-[7px] w-px bg-current opacity-30" />}
